@@ -1,7 +1,8 @@
-from datetime import date
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.utils import timezone
+
 from .models import Utilisateur
 
 
@@ -22,8 +23,19 @@ class InformationsUtilisateurForm(forms.ModelForm):
 
     def clean_date_naissance(self):
         value = self.cleaned_data.get('date_naissance')
-        if value and value > date.today():
-            raise forms.ValidationError('La date de naissance ne peut pas être dans le futur.')
+        if value:
+            today = timezone.localdate()
+            if value > today:
+                raise forms.ValidationError(
+                    'La date de naissance ne peut pas être dans le futur.'
+                )
+            age = today.year - value.year - (
+                (today.month, today.day) < (value.month, value.day)
+            )
+            if age < 18:
+                raise forms.ValidationError(
+                    'L’utilisateur doit avoir au moins 18 ans.'
+                )
         return value
 
 

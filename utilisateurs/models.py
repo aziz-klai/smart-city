@@ -1,6 +1,6 @@
-from datetime import date
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.utils import timezone
 
 
 class UtilisateurManager(BaseUserManager):
@@ -48,7 +48,7 @@ class Utilisateur(AbstractUser):
     def age(self):
         if not self.date_naissance:
             return None
-        today = date.today()
+        today = timezone.localdate()
         birth = self.date_naissance
         return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
 
