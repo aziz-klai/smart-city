@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Statistiques des transports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><span>Accueil</span> <span>›</span> <span>Transports</span> <span>›</span> <span>Statistiques</span></div>
+    <h1>Statistiques des transports</h1>
+    <p>Synthèse des lignes et de leur capacité.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'Transport:liste_transports' %}">Retour aux transports</a>
+  </div>
+</div>
+
+<div class="card panel">
+  <div class="panel-head"><div><h2>Vue d’ensemble</h2></div></div>
+  <div class="table-wrap">
+    <table>
+      <tbody>
+        <tr><th>Nombre de transports</th><td>{{ total }}</td></tr>
+        <tr><th>Capacité totale</th><td>{{ capacite_totale }}</td></tr>
+        <tr><th>Capacité moyenne</th><td>{{ capacite_moyenne|floatformat:1 }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card panel">
+  <div class="panel-head"><div><h2>Répartition par état</h2></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>État</th><th>Nombre</th></tr></thead>
+      <tbody>
+        {% for ligne in etats %}
+        <tr><td>{{ ligne.libelle }}</td><td>{{ ligne.nombre }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2" class="empty">Aucun transport trouvé.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card panel">
+  <div class="panel-head"><div><h2>Répartition par véhicule</h2></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Type de véhicule</th><th>Nombre</th></tr></thead>
+      <tbody>
+        {% for ligne in types %}
+        <tr><td>{{ ligne.libelle }}</td><td>{{ ligne.nombre }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2" class="empty">Aucun transport trouvé.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

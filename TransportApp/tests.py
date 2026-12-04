@@ -1,6 +1,6 @@
 from django.test import TestCase
 from django.urls import reverse
-
+from django.contrib.auth import get_user_model
 from utilisateurs.models import Utilisateur
 
 from .models import Transport
@@ -93,3 +93,33 @@ class TransportIntegrationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('type_vehicule', response.context['form'].errors)
         self.assertFalse(Transport.objects.filter(numeroLigne='12').exists())
+
+class Sprint2TransportTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user(
+            email='testsprint2@example.com',
+            password='x12345678',
+            nom='Test',
+            prenom='Sprint',
+        ))
+
+    def test_liste_avec_filtres_et_tri(self):
+        r = self.client.get(reverse('Transport:liste_transports'), {'q': 'L', 'tri': 'heure'})
+        self.assertEqual(r.status_code, 200)
+
+    def test_export_csv(self):
+        r = self.client.get(reverse('Transport:export_csv'))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('text/csv', r['Content-Type'])
+
+    def test_export_excel(self):
+        r = self.client.get(reverse('Transport:export_excel'))
+        self.assertEqual(r.status_code, 200)
+
+    def test_export_pdf(self):
+        r = self.client.get(reverse('Transport:export_pdf'))
+        self.assertEqual(r['Content-Type'], 'application/pdf')
+
+    def test_statistiques(self):
+        r = self.client.get(reverse('Transport:statistiques'))
+        self.assertEqual(r.status_code, 200)
