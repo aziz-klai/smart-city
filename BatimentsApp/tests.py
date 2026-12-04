@@ -1,4 +1,8 @@
+import csv
 import datetime
+import io
+import xml.etree.ElementTree as ElementTree
+import zipfile
 
 from django.test import TestCase
 from django.urls import reverse
@@ -84,3 +88,82 @@ class BatimentTests(TestCase):
             {'q': 'Hotel'},
         )
         self.assertContains(response, 'Hotel de ville')
+
+        address_response = self.client.get(
+            reverse('Batiments:liste_batiment'),
+            {'q': 'centrale'},
+        )
+        self.assertContains(address_response, 'Hotel de ville')
+
+    def test_filters_sort_and_page_size(self):
+        Batiment.objects.create(
+            nom='Centre sportif',
+            type='cs',
+            adresse='12 avenue du sport',
+            capacite=300,
+            etat='m',
+            date=datetime.date(2022, 6, 1),
+        )
+        Batiment.objects.create(
+            nom='Annexe sportive',
+            type='cs',
+            adresse='14 avenue du sport',
+            capacite=80,
+            etat='b',
+            date=datetime.date(2023, 6, 1),
+        )
+
+        response = self.client.get(
+            reverse('Batiments:liste_batiment'),
+            {'q': 'sport', 'type': 'cs', 'etat': 'm', 'tri': '-capacite', 'page_size': '25'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['page_obj'].paginator.count, 1)
+        self.assertEqual(response.context['page_obj'].object_list[0].nom, 'Centre sportif')
+        self.assertEqual(response.context['page_obj'].paginator.per_page, 25)
+
+    def test_exports_use_filters_and_return_requested_formats(self):
+        Batiment.objects.create(
+            nom='Centre sportif',
+            type='cs',
+            adresse='12 avenue du sport',
+            capacite=300,
+            etat='m',
+            date=datetime.date(2022, 6, 1),
+        )
+        query = {'type': 'cs', 'etat': 'm'}
+        csv_response = self.client.get(
+            reverse('Batiments:export_batiments', args=['csv']), query
+        )
+        rows = list(csv.reader(io.StringIO(csv_response.content.decode('utf-8-sig'))))
+        self.assertEqual(csv_response.status_code, 200)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1][0], 'Centre sportif')
+
+        excel_response = self.client.get(
+            reverse('Batiments:export_batiments', args=['excel']), query
+        )
+        self.assertEqual(excel_response.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(excel_response.content)) as workbook:
+            self.assertIn('xl/worksheets/sheet1.xml', workbook.namelist())
+            for path in workbook.namelist():
+                if path.endswith(('.xml', '.rels')):
+                    ElementTree.fromstring(workbook.read(path))
+            sheet = workbook.read('xl/worksheets/sheet1.xml').decode('utf-8')
+            self.assertIn('Centre sportif', sheet)
+            self.assertNotIn('Hotel de ville', sheet)
+
+        pdf_response = self.client.get(
+            reverse('Batiments:export_batiments', args=['pdf']), query
+        )
+        self.assertEqual(pdf_response.status_code, 200)
+        self.assertTrue(pdf_response.content.startswith(b'%PDF-1.4'))
+        xref_offset = int(pdf_response.content.rsplit(b'startxref\n', 1)[1].splitlines()[0])
+        self.assertEqual(pdf_response.content[xref_offset:xref_offset + 4], b'xref')
+
+    def test_invalid_export_format_returns_not_found(self):
+        response = self.client.get(
+            reverse('Batiments:export_batiments', args=['unknown'])
+        )
+        self.assertEqual(response.status_code, 404)

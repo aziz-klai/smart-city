@@ -76,7 +76,7 @@
           <a class="top-user" href="{% url 'utilisateurs:profil' %}"><span class="avatar">{{ user.prenom|first|upper }}{{ user.nom|first|upper }}</span><div><b>{{ user.prenom }} {{ user.nom }}</b><small>{% if user.is_staff %}Administrateur{% else %}Agent municipal{% endif %}</small></div></a>
         </div>
       </header>
-      <main class="content">
+      <main class="content" id="page-content">
         {% block content %}{% endblock %}
       </main>
     </div>

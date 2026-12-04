@@ -285,7 +285,7 @@
 </div>
 <div class="card panel">
   <div class="panel-head"><div><h2>Liste des utilisateurs <span class="count">{{ page_obj.paginator.count }}</span></h2><p>Consultez, modifiez, désactivez ou supprimez les comptes.</p></div></div>
-  <form class="toolbar" method="get">
+  <form class="toolbar" method="get" data-async-filter>
     <div class="field-search"><svg class="i" style="width:17px;height:17px" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input name="q" placeholder="Rechercher dans tous les champs…" value="{{ request.GET.q }}"></div>
     <select name="statut"><option value="">Tous les statuts</option><option value="actif"{% if request.GET.statut == "actif" %} selected{% endif %}>Actif</option><option value="inactif"{% if request.GET.statut == "inactif" %} selected{% endif %}>Inactif</option></select>
     <select name="age"><option value="">Toutes les tranches d'âge</option><option value="18-25"{% if request.GET.age == "18-25" %} selected{% endif %}>18 – 25 ans</option><option value="26-35"{% if request.GET.age == "26-35" %} selected{% endif %}>26 – 35 ans</option><option value="36-49"{% if request.GET.age == "36-49" %} selected{% endif %}>36 – 49 ans</option><option value="50+"{% if request.GET.age == "50+" %} selected{% endif %}>50 ans et +</option></select>

@@ -50,6 +50,7 @@ h1,h2,h3{letter-spacing:-.01em}
 .top-user b{display:block;font-size:13px;line-height:1.2}
 .top-user small{color:var(--muted);font-size:11.5px}
 .content{padding:26px 28px 48px;width:100%;max-width:1440px}
+.content[aria-busy="true"]{opacity:.72;transition:opacity .15s}
 
 /* ---------- En-tête de page ---------- */
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}

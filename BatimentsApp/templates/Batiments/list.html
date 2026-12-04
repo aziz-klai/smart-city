@@ -52,12 +52,17 @@
 <div class="card panel">
   <div class="panel-head">
     <div><h2>Liste des bâtiments <span class="count">{{ page_obj.paginator.count }}</span></h2><p>Consultez l'état et les informations de chaque bâtiment.</p></div>
+    <div class="export-actions" aria-label="Exporter la liste filtrée">
+      <a class="btn sm" href="{% url 'Batiments:export_batiments' 'csv' %}?q={{ request.GET.q|urlencode }}&amp;type={{ request.GET.type|urlencode }}&amp;etat={{ request.GET.etat|urlencode }}&amp;tri={{ request.GET.tri|urlencode }}">CSV</a>
+      <a class="btn sm" href="{% url 'Batiments:export_batiments' 'excel' %}?q={{ request.GET.q|urlencode }}&amp;type={{ request.GET.type|urlencode }}&amp;etat={{ request.GET.etat|urlencode }}&amp;tri={{ request.GET.tri|urlencode }}">Excel</a>
+      <a class="btn sm" href="{% url 'Batiments:export_batiments' 'pdf' %}?q={{ request.GET.q|urlencode }}&amp;type={{ request.GET.type|urlencode }}&amp;etat={{ request.GET.etat|urlencode }}&amp;tri={{ request.GET.tri|urlencode }}">PDF</a>
+    </div>
   </div>
 
-  <form class="toolbar" method="get">
+  <form class="toolbar" id="batiments-filters" method="get" data-async-filter>
     <div class="field-search">
       <svg class="i" style="width:17px;height:17px" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input name="q" placeholder="Rechercher par nom ou adresse…" value="{{ request.GET.q }}">
+      <input type="search" name="q" placeholder="Rechercher par nom ou adresse…" value="{{ request.GET.q }}" autocomplete="off" aria-label="Rechercher par nom ou adresse">
     </div>
     <select name="type">
       <option value="">Tous les types</option>
@@ -76,12 +81,22 @@
       <option value="mv"{% if request.GET.etat == "mv" %} selected{% endif %}>Mauvais</option>
     </select>
     <select name="tri">
-      <option value="">Trier par…</option>
-      <option value="nom"{% if request.GET.tri == "nom" %} selected{% endif %}>Nom (A → Z)</option>
+      <option value="nom"{% if request.GET.tri == "nom" or not request.GET.tri %} selected{% endif %}>Nom (A → Z)</option>
+      <option value="-nom"{% if request.GET.tri == "-nom" %} selected{% endif %}>Nom (Z → A)</option>
+      <option value="adresse"{% if request.GET.tri == "adresse" %} selected{% endif %}>Adresse (A → Z)</option>
+      <option value="-adresse"{% if request.GET.tri == "-adresse" %} selected{% endif %}>Adresse (Z → A)</option>
+      <option value="type"{% if request.GET.tri == "type" %} selected{% endif %}>Type</option>
+      <option value="etat"{% if request.GET.tri == "etat" %} selected{% endif %}>État</option>
+      <option value="capacite"{% if request.GET.tri == "capacite" %} selected{% endif %}>Capacité croissante</option>
       <option value="-capacite"{% if request.GET.tri == "-capacite" %} selected{% endif %}>Capacité décroissante</option>
       <option value="-date"{% if request.GET.tri == "-date" %} selected{% endif %}>Mise en service récente</option>
       <option value="date"{% if request.GET.tri == "date" %} selected{% endif %}>Mise en service ancienne</option>
     </select>
+    <label class="page-size">Par page
+      <select name="page_size" aria-label="Nombre de bâtiments par page">
+        {% for size in page_sizes %}<option value="{{ size }}"{% if selected_page_size == size %} selected{% endif %}>{{ size }}</option>{% endfor %}
+      </select>
+    </label>
     <button class="btn sm" type="submit">Filtrer</button>
     <a class="btn sm" href="{% url 'Batiments:liste_batiment' %}" title="Réinitialiser">↻</a>
   </form>

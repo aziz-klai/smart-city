@@ -35,7 +35,7 @@
   <div class="panel-head"><div><h2>Liste des transports <span class="count">{{ total }}</span></h2><p>Consultez et gérez les lignes de transport de la municipalité.</p></div></div>
 
   <div class="toolbar">
-    <form method="get" class="filters">
+    <form method="get" class="filters" data-async-filter>
       <div class="field-search">
         <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input name="q" placeholder="Rechercher par ligne, véhicule, jour, départ ou destination…" value="{{ q }}" autocomplete="off">
