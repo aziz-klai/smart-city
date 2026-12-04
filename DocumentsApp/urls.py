@@ -5,6 +5,7 @@ from .views import (
     Detail_Document,
     Liste_Document,
     Update_Document,
+    export_documents,
 )
 
 app_name = 'Document'
@@ -15,4 +16,5 @@ urlpatterns = [
     path('deletedocument/<int:pk>/', Delete_Document.as_view(), name='deletedocument'),
     path('createdocument/', Create_Document.as_view(), name='createdocument'),
     path('updatedocument/<int:pk>/', Update_Document.as_view(), name='updatedocument'),
+    path('export/<str:export_format>/', export_documents, name='exportdocument'),
 ]

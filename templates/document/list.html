@@ -7,21 +7,49 @@
     <h1>Gestion des documents</h1>
     <p>Autorisations, contrats, rapports et documents municipaux.</p>
   </div>
-  <a class="btn primary" href="{% url 'Document:createdocument' %}">Ajouter un document</a>
+  <div class="actions">
+    <a class="btn" href="{% url 'Document:exportdocument' 'csv' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Exporter CSV</a>
+    <a class="btn" href="{% url 'Document:exportdocument' 'excel' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Exporter Excel</a>
+    <a class="btn" href="{% url 'Document:exportdocument' 'pdf' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Rapport PDF</a>
+    <a class="btn primary" href="{% url 'Document:createdocument' %}">Ajouter un document</a>
+  </div>
+</div>
+<div class="stats">
+  <div class="card stat"><div class="ico c-blue"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 14h8M8 18h8"/></svg></div><div><div class="lbl">Total des documents</div><div class="val">{{ document_stats.total }}</div><div class="hint">Tous statuts confondus</div></div></div>
+  <div class="card stat"><div class="ico c-teal"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="lbl">En cours</div><div class="val">{{ document_stats.en_cours }}</div><div class="hint">En traitement</div></div></div>
+  <div class="card stat"><div class="ico c-green"><svg class="i" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></div><div><div class="lbl">Validés</div><div class="val">{{ document_stats.valides }}</div><div class="hint">Documents approuvés</div></div></div>
+  <div class="card stat"><div class="ico c-gray"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M6 7V4h12v3M6 7v13h12V7M9 11h6"/></svg></div><div><div class="lbl">Archivés</div><div class="val">{{ document_stats.archives }}</div><div class="hint">Documents archivés</div></div></div>
 </div>
 <div class="card panel">
   <div class="panel-head">
     <div>
-      <h2>Liste des documents <span class="count" id="document-count">{{ document_list|length }}</span></h2>
-      <p>Consultez, modifiez et organisez les documents municipaux.</p>
+      <h2>Liste des documents <span class="count">{{ page_obj.paginator.count }}</span></h2>
+      <p>Recherche, filtres et exports portent sur l’ensemble des résultats correspondants.</p>
     </div>
   </div>
-  <div class="toolbar">
+  <form class="toolbar" method="get">
     <div class="field-search">
       <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="document-search" name="q" type="search" placeholder="Rechercher un document…" value="{{ request.GET.q }}" autocomplete="off">
+      <input name="q" type="search" placeholder="Nom, type ou catégorie…" value="{{ filter_form.q.value|default_if_none:'' }}">
     </div>
-  </div>
+    <select name="type_doc" aria-label="Filtrer par type">
+      {% for value, label in filter_form.fields.type_doc.choices %}<option value="{{ value }}"{% if filter_form.type_doc.value == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="categorie" aria-label="Filtrer par catégorie">
+      {% for value, label in filter_form.fields.categorie.choices %}<option value="{{ value }}"{% if filter_form.categorie.value == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="statut" aria-label="Filtrer par statut">
+      {% for value, label in filter_form.fields.statut.choices %}<option value="{{ value }}"{% if filter_form.statut.value == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <input class="input" type="date" name="date_debut" aria-label="Date de début" value="{{ request.GET.date_debut }}">
+    <input class="input" type="date" name="date_fin" aria-label="Date de fin" value="{{ request.GET.date_fin }}">
+    <select name="tri" aria-label="Trier par date">
+      {% for value, label in filter_form.fields.tri.choices %}<option value="{{ value }}"{% if filter_form.tri.value|default:'-date' == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn sm primary" type="submit">Filtrer</button>
+    <a class="btn sm" href="{% url 'Document:listdocument' %}">Réinitialiser</a>
+  </form>
+  {% if filter_form.errors %}<div class="alert error">{{ filter_form.errors }}</div>{% endif %}
   <div class="table-wrap">
     <table>
       <thead>
@@ -29,7 +57,7 @@
       </thead>
       <tbody>
         {% for document in document_list %}
-        <tr class="document-row" data-search="{{ document.id_doc }} {{ document.type_doc }} {{ document.nom_doc }} {{ document.categorie }} {{ document.description }}">
+        <tr>
           <td><div class="cell-main"><span class="thumb c-blue"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></svg></span><div><strong>{{ document.nom_doc }}</strong><small>{{ document.id_doc }}</small></div></div></td>
           <td>{{ document.get_type_doc_display }}</td>
           <td><span class="tag">{{ document.get_categorie_display }}</span></td>
@@ -42,37 +70,23 @@
           </div></td>
         </tr>
         {% empty %}
-        <tr><td colspan="6" class="empty">Aucun document trouvé.</td></tr>
+        <tr><td colspan="6" class="empty">Aucun document ne correspond aux filtres.</td></tr>
         {% endfor %}
-        <tr id="dynamic-empty-row" hidden><td colspan="6" class="empty">Aucun document ne correspond à votre recherche.</td></tr>
       </tbody>
     </table>
   </div>
+  {% if page_obj.paginator.count %}
+  <div class="pagination">
+    <span>Affichage <b>{{ page_obj.start_index }}–{{ page_obj.end_index }}</b> sur <b>{{ page_obj.paginator.count }}</b> documents</span>
+    <div class="pages">
+      {% if page_obj.has_previous %}<a href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key|urlencode }}={{ value|urlencode }}&amp;{% endif %}{% endfor %}page={{ page_obj.previous_page_number }}">‹</a>{% endif %}
+      {% for number in page_obj.paginator.page_range %}
+        {% if number == page_obj.number %}<a class="on" href="#">{{ number }}</a>
+        {% elif number > page_obj.number|add:'-3' and number < page_obj.number|add:'3' %}<a href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key|urlencode }}={{ value|urlencode }}&amp;{% endif %}{% endfor %}page={{ number }}">{{ number }}</a>{% endif %}
+      {% endfor %}
+      {% if page_obj.has_next %}<a href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key|urlencode }}={{ value|urlencode }}&amp;{% endif %}{% endfor %}page={{ page_obj.next_page_number }}">›</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
 </div>
-{% endblock %}
-{% block extra_js %}
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  const searchInput = document.getElementById('document-search');
-  const rows = Array.from(document.querySelectorAll('tbody tr.document-row'));
-  const count = document.getElementById('document-count');
-  const emptyRow = document.getElementById('dynamic-empty-row');
-  const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-
-  function filterDocuments() {
-    const query = normalize(searchInput.value);
-    let visibleCount = 0;
-    rows.forEach(row => {
-      const matches = normalize(row.dataset.search).includes(query);
-      row.hidden = !matches;
-      if (matches) visibleCount++;
-    });
-    count.textContent = visibleCount;
-    emptyRow.hidden = visibleCount !== 0 || rows.length === 0;
-  }
-
-  searchInput.addEventListener('input', filterDocuments);
-  searchInput.addEventListener('search', filterDocuments);
-});
-</script>
 {% endblock %}
