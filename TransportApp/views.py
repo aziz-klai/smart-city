@@ -1,16 +1,39 @@
+import csv
+from datetime import datetime
+from io import BytesIO
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q
+from django.core.paginator import Paginator
+from django.db.models import Avg, Count, Q, Sum
+from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 
 from .forms import TransportForm
 from .models import Transport
 
 
-@login_required
-def liste_transports(request):
+# ---------- Détection des champs du modèle ----------
+NOMS_CHAMPS = [f.name for f in Transport._meta.fields]
+
+
+def _premier_champ(*candidats):
+    for c in candidats:
+        if c in NOMS_CHAMPS:
+            return c
+    return None
+
+
+CHAMP_ETAT = _premier_champ('etat', 'statut')
+CHAMP_TYPE = _premier_champ('type_vehicule')
+CHAMP_JOUR = _premier_champ('jourdecirculation', 'jours', 'jour')
+CHAMP_HEURE_DEPART = _premier_champ('heure_depart', 'heureDepart', 'heure_de_depart')
+
+
+# ---------- Recherche + filtres + tri (US 5.5, 5.6, 5.7) ----------
+def _transports_filtres(request):
     q = request.GET.get('q', '').strip()
-    transports = Transport.objects.all().order_by('numeroLigne')
+    transports = Transport.objects.all()
     if q:
         transports = transports.filter(
             Q(numeroLigne__icontains=q) |
@@ -20,7 +43,52 @@ def liste_transports(request):
             Q(type_vehicule__icontains=q) |
             Q(jourdecirculation__icontains=q)
         )
-    return render(request, 'transport/liste.html', {'transports': transports, 'q': q})
+    for champ, parametre in (
+        (CHAMP_ETAT, 'etat'),
+        (CHAMP_TYPE, 'type_vehicule'),
+        (CHAMP_JOUR, 'jour'),
+    ):
+        valeur = request.GET.get(parametre, '').strip()
+        if champ and valeur:
+            transports = transports.filter(**{f'{champ}__iexact': valeur})
+    if request.GET.get('tri') == 'heure' and CHAMP_HEURE_DEPART:
+        return transports.order_by(CHAMP_HEURE_DEPART, 'numeroLigne')
+    return transports.order_by('numeroLigne')
+
+
+def _choix(champ):
+    """Retourne [(valeur, libellé)] à partir des choix du champ, sinon des valeurs existantes."""
+    if not champ:
+        return []
+    field = Transport._meta.get_field(champ)
+    if field.choices:
+        return list(field.flatchoices)
+    valeurs = Transport.objects.values_list(champ, flat=True).distinct().order_by(champ)
+    return [(v, v) for v in valeurs if v]
+
+
+# ---------- Liste avec pagination (US 5.8) ----------
+@login_required
+def liste_transports(request):
+    transports_filtres = _transports_filtres(request)
+    page = Paginator(transports_filtres, 10).get_page(request.GET.get('page'))
+    parametres = request.GET.copy()
+    parametres.pop('page', None)
+    contexte = {
+        'transports': page,
+        'page': page,
+        'total': page.paginator.count,
+        'q': request.GET.get('q', '').strip(),
+        'etat': request.GET.get('etat', ''),
+        'type_vehicule': request.GET.get('type_vehicule', ''),
+        'jour': request.GET.get('jour', ''),
+        'tri': request.GET.get('tri', ''),
+        'etats': _choix(CHAMP_ETAT),
+        'types': _choix(CHAMP_TYPE),
+        'jours': _choix(CHAMP_JOUR),
+        'querystring': parametres.urlencode(),
+    }
+    return render(request, 'transport/liste.html', contexte)
 
 
 @login_required
@@ -58,3 +126,120 @@ def supprimer_transport(request, id):
         messages.success(request, "Transport supprimé.")
         return redirect('Transport:liste_transports')
     return render(request, 'transport/confirmer_suppression.html', {'transport': transport})
+
+
+# ---------- Exports (US 5.10) ----------
+def _donnees_export(request):
+    colonnes = [f for f in Transport._meta.fields if f.name != 'id']
+    entetes = [str(f.verbose_name).capitalize() for f in colonnes]
+    lignes = []
+    for t in _transports_filtres(request):
+        ligne = []
+        for f in colonnes:
+            valeur = getattr(t, f.name)
+            if f.choices:
+                valeur = getattr(t, f'get_{f.name}_display')()
+            if valeur is None:
+                valeur = ''
+            elif not isinstance(valeur, (int, float)):
+                valeur = str(valeur)
+            ligne.append(valeur)
+        lignes.append(ligne)
+    return entetes, lignes
+
+
+@login_required
+def export_csv(request):
+    entetes, lignes = _donnees_export(request)
+    reponse = HttpResponse(content_type='text/csv; charset=utf-8')
+    reponse['Content-Disposition'] = 'attachment; filename="transports.csv"'
+    reponse.write('\ufeff')  # pour que Excel lise bien les accents
+    writer = csv.writer(reponse, delimiter=';')
+    writer.writerow(entetes)
+    writer.writerows(lignes)
+    return reponse
+
+
+@login_required
+def export_excel(request):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    entetes, lignes = _donnees_export(request)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Transports'
+    ws.append(entetes)
+    for cellule in ws[1]:
+        cellule.font = Font(bold=True)
+    for ligne in lignes:
+        ws.append(ligne)
+    for colonne in ws.columns:
+        largeur = max(len(str(c.value or '')) for c in colonne)
+        ws.column_dimensions[colonne[0].column_letter].width = min(largeur + 2, 40)
+    reponse = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    reponse['Content-Disposition'] = 'attachment; filename="transports.xlsx"'
+    wb.save(reponse)
+    return reponse
+
+
+@login_required
+def export_pdf(request):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    entetes, lignes = _donnees_export(request)
+    buffer = BytesIO()
+    document = SimpleDocTemplate(buffer, pagesize=landscape(A4))
+    styles = getSampleStyleSheet()
+    contenu = [
+        Paragraph('Rapport des transports', styles['Title']),
+        Spacer(1, 12),
+        Paragraph(f"Généré le {datetime.now():%d/%m/%Y à %H:%M}", styles['Normal']),
+        Spacer(1, 12),
+    ]
+    tableau = Table(
+        [entetes] + [[str(valeur) for valeur in ligne] for ligne in lignes],
+        repeatRows=1,
+    )
+    tableau.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f4e78')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#eef3f8')]),
+    ]))
+    contenu.append(tableau)
+    document.build(contenu)
+
+    reponse = HttpResponse(buffer.getvalue(), content_type='application/pdf')
+    reponse['Content-Disposition'] = 'attachment; filename="transports.pdf"'
+    return reponse
+
+
+@login_required
+def statistiques(request):
+    transports = _transports_filtres(request)
+
+    def repartition(champ):
+        choix = dict(Transport._meta.get_field(champ).flatchoices)
+        groupes = transports.values(champ).annotate(nombre=Count('pk')).order_by(champ)
+        return [
+            {
+                'libelle': choix.get(groupe[champ]) or groupe[champ] or 'Non renseigné',
+                'nombre': groupe['nombre'],
+            }
+            for groupe in groupes
+        ]
+
+    capacite = transports.aggregate(total=Sum('capacite'), moyenne=Avg('capacite'))
+    return render(request, 'transport/statistiques.html', {
+        'total': transports.count(),
+        'capacite_totale': capacite['total'] or 0,
+        'capacite_moyenne': capacite['moyenne'] or 0,
+        'etats': repartition(CHAMP_ETAT),
+        'types': repartition(CHAMP_TYPE),
+    })
