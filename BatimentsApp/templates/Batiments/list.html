@@ -59,7 +59,7 @@
     </div>
   </div>
 
-  <form class="toolbar" id="batiments-filters" method="get" data-async-filter>
+  <form class="toolbar" id="batiments-filters" method="get" data-async-filter onchange="this.requestSubmit()">
     <div class="field-search">
       <svg class="i" style="width:17px;height:17px" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input type="search" name="q" placeholder="Rechercher par nom ou adresse…" value="{{ request.GET.q }}" autocomplete="off" aria-label="Rechercher par nom ou adresse">
@@ -98,7 +98,7 @@
       </select>
     </label>
     <button class="btn sm" type="submit">Filtrer</button>
-    <a class="btn sm" href="{% url 'Batiments:liste_batiment' %}" title="Réinitialiser">↻</a>
+    <a class="btn sm" href="{% url 'Batiments:liste_batiment' %}" title="Réinitialiser" data-async-filter-reset>↻</a>
   </form>
 
   <div class="table-wrap">

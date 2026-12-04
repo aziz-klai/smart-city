@@ -29,7 +29,7 @@
 </div>
 <div class="card panel">
   <div class="panel-head"><div><h2>Liste des événements <span class="count">{{ page_obj.paginator.count }}</span></h2><p>Planifiez et suivez les événements de la municipalité.</p></div></div>
-  <form method="get" class="toolbar" data-async-filter>
+  <form method="get" class="toolbar" data-async-filter onchange="if (!event.target.matches('[data-async-ignore]')) this.requestSubmit()">
     <div class="field-search">
       <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="event-search" name="q" type="search" placeholder="Rechercher par nom ou ID…" value="{{ filter_form.q.value|default:'' }}" autocomplete="off">
@@ -44,7 +44,7 @@
     </label>
     {{ filter_form.tri }}
     <button class="btn primary" type="submit">Filtrer</button>
-    <a class="btn" href="{% url 'Evenement:liste_evenement' %}">Réinitialiser</a>
+    <a class="btn" href="{% url 'Evenement:liste_evenement' %}" data-async-filter-reset>Réinitialiser</a>
     <select name="format" aria-label="Format d’export" data-async-ignore>
       <option value="csv" {% if request.GET.format == 'csv' or not request.GET.format %}selected{% endif %}>CSV</option>
       <option value="xlsx" {% if request.GET.format == 'xlsx' %}selected{% endif %}>Excel (XLSX)</option>

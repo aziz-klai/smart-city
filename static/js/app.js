@@ -126,6 +126,13 @@ document.addEventListener('keydown', function (e) {
     return control.matches('[data-async-ignore]');
   }
 
+  function scheduleFilter(form, historyMode) {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(function () {
+      loadContent(filterUrl(form), historyMode);
+    }, 300);
+  }
+
   document.addEventListener('submit', function (event) {
     var form = event.target.closest('form[data-async-filter]');
     if (!form || (event.submitter && event.submitter.hasAttribute('formaction'))) return;
@@ -136,17 +143,9 @@ document.addEventListener('keydown', function (e) {
 
   document.addEventListener('input', function (event) {
     var form = event.target.closest('form[data-async-filter]');
-    if (!form || isIgnoredControl(event.target) || !event.target.matches('input[type="search"], input[name="q"]')) return;
-    window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(function () {
-      loadContent(filterUrl(form), 'replace');
-    }, 300);
-  });
-
-  document.addEventListener('change', function (event) {
-    var form = event.target.closest('form[data-async-filter]');
-    if (!form || isIgnoredControl(event.target) || !event.target.matches('select, input[type="date"]')) return;
-    loadContent(filterUrl(form), 'push');
+    if (!form || isIgnoredControl(event.target)) return;
+    if (!event.target.matches('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="file"]), textarea')) return;
+    scheduleFilter(form, 'replace');
   });
 
   document.addEventListener('click', function (event) {
@@ -154,11 +153,13 @@ document.addEventListener('keydown', function (e) {
     if (!link || link.target || link.hasAttribute('download')) return;
     var inFilterForm = link.closest('form[data-async-filter]');
     var inPagination = link.closest('#page-content .pagination, #page-content .pager');
-    if (!inFilterForm && !inPagination) return;
+    var isFilterReset = link.matches('[data-async-filter-reset]');
+    if (!inFilterForm && !inPagination && !isFilterReset) return;
 
     var target = new URL(link.href, window.location.href);
     if (target.origin !== window.location.origin || target.hash === '#' || link.getAttribute('href') === '#') return;
     event.preventDefault();
+    window.clearTimeout(searchTimer);
     loadContent(target.href, 'push');
   });
 

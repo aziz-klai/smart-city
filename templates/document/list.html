@@ -27,7 +27,7 @@
       <p>Recherche, filtres et exports portent sur l’ensemble des résultats correspondants.</p>
     </div>
   </div>
-  <form class="toolbar" method="get" data-async-filter>
+  <form class="toolbar" method="get" data-async-filter onchange="if (!event.target.matches('[data-async-ignore]')) this.requestSubmit()">
     <div class="field-search">
       <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input name="q" type="search" placeholder="Nom, type ou catégorie…" value="{{ filter_form.q.value|default_if_none:'' }}">
@@ -47,7 +47,7 @@
       {% for value, label in filter_form.fields.tri.choices %}<option value="{{ value }}"{% if filter_form.tri.value|default:'-date' == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <button class="btn sm primary" type="submit">Filtrer</button>
-    <a class="btn sm" href="{% url 'Document:listdocument' %}">Réinitialiser</a>
+    <a class="btn sm" href="{% url 'Document:listdocument' %}" data-async-filter-reset>Réinitialiser</a>
   </form>
   {% if filter_form.errors %}<div class="alert error">{{ filter_form.errors }}</div>{% endif %}
   <div class="table-wrap">
