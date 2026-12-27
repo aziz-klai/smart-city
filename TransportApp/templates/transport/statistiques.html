@@ -56,4 +56,36 @@
     </table>
   </div>
 </div>
+
+<div class="card panel">
+  <div class="panel-head"><div><h2>Répartition par jour</h2></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Jour</th><th>Nombre de transports</th></tr></thead>
+      <tbody>
+        {% for ligne in jours %}
+        <tr><td>{{ ligne.libelle }}</td><td>{{ ligne.nombre }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2" class="empty">Aucun transport trouvé.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card panel">
+  <div class="panel-head"><div><h2>Répartition par ligne</h2></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Ligne</th><th>Nombre de transports</th></tr></thead>
+      <tbody>
+        {% for ligne in lignes %}
+        <tr><td>{{ ligne.libelle }}</td><td>{{ ligne.nombre }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2" class="empty">Aucun transport trouvé.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endblock %}

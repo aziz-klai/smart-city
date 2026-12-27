@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Transport {{ transport.numeroLigne }}{% endblock %}
 {% block content %}
+<style>
+  .badge.s-disponible{background:#dcfce7;color:#15803d}
+  .badge.s-maintenance{background:#fef3c7;color:#b45309}
+  .badge.s-hors_service{background:#fee2e2;color:#b91c1c}
+</style>
 <div class="page-head">
   <div>
     <div class="crumbs"><a href="{% url 'Transport:liste_transports' %}">Transports</a> <svg class="i" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg> <span>Détail</span></div>

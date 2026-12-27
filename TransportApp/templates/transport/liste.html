@@ -2,7 +2,7 @@
 {% block title %}Gestion des transports{% endblock %}
 {% block content %}
 <style>
-  .badge.s-actif{background:#dcfce7;color:#15803d}
+  .badge.s-disponible{background:#dcfce7;color:#15803d}
   .badge.s-maintenance{background:#fef3c7;color:#b45309}
   .badge.s-hors_service{background:#fee2e2;color:#b91c1c}
   .flash{padding:12px 16px;border-radius:10px;margin-bottom:16px;background:#dcfce7;color:#15803d;transition:opacity .5s}
@@ -25,6 +25,7 @@
   </div>
   <div class="actions">
     <a class="btn" href="{% url 'Transport:statistiques' %}">Statistiques</a>
+    <a class="btn" href="{% url 'Transport:prediction_affluence' %}">Prédiction d’affluence</a>
     <a class="btn primary" href="{% url 'Transport:ajouter_transport' %}">
       <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Nouveau transport
     </a>

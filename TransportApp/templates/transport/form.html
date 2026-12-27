@@ -14,11 +14,19 @@
     {% if form.non_field_errors %}<div class="alert error">{{ form.non_field_errors|striptags }}</div>{% endif %}
     <div class="form-grid">
       {% for field in form %}
+      {% if field.name == 'jourdecirculation' %}
+      <div class="f">
+        <span>{{ field.label }} <em>*</em></span>
+        {{ field }}
+        {% if field.errors %}<span class="help" style="color:var(--red)">{{ field.errors|striptags }}</span>{% endif %}
+      </div>
+      {% else %}
       <label class="f">
-        {{ field.label }} <em>*</em>
+        <span>{{ field.label }} <em>*</em></span>
         {{ field }}
         {% if field.errors %}<span class="help" style="color:var(--red)">{{ field.errors|striptags }}</span>{% endif %}
       </label>
+      {% endif %}
       {% endfor %}
     </div>
     <div class="form-actions">

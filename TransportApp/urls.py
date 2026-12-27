@@ -10,6 +10,7 @@ urlpatterns = [
     path('modifier/<int:id>/', views.modifier_transport, name='modifier_transport'),
     path('supprimer/<int:id>/', views.supprimer_transport, name='supprimer_transport'),
     path('statistiques/', views.statistiques, name='statistiques'),
+    path('prediction-affluence/', views.prediction_affluence, name='prediction_affluence'),
     path('export/csv/', views.export_csv, name='export_csv'),
     path('export/excel/', views.export_excel, name='export_excel'),
     path('export/pdf/', views.export_pdf, name='export_pdf'),

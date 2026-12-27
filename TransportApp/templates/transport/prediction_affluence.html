@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Prédiction d’affluence{% endblock %}
+{% block content %}
+<style>
+  .simulation-note{padding:14px 18px;border-radius:10px;margin-bottom:16px;background:#eff6ff;color:#1e40af}
+  .prediction-form{display:flex;gap:12px;align-items:end;flex-wrap:wrap;padding:20px 22px}
+  .prediction-form .f{min-width:200px;flex:1}
+  .prediction-error{padding:14px 18px;border-radius:10px;margin:0 22px 18px;background:#fee2e2;color:#b91c1c}
+  .badge.affluence-faible{background:#dcfce7;color:#15803d}
+  .badge.affluence-moyenne{background:#fef3c7;color:#b45309}
+  .badge.affluence-forte{background:#fee2e2;color:#b91c1c}
+  .forte-affluence{background:#fff1f2}
+</style>
+
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="{% url 'Transport:liste_transports' %}">Transports</a> <span>›</span> <span>Prédiction d’affluence</span></div>
+    <h1>Prédiction d’affluence</h1>
+    <p>Estimation du taux d’occupation des prochains départs.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'Transport:liste_transports' %}">Retour aux transports</a>
+  </div>
+</div>
+
+<div class="simulation-note">
+  Les estimations utilisent des données historiques simulées ; elles ne représentent pas des mesures réelles.
+</div>
+
+<div class="card panel">
+  <div class="panel-head"><div><h2>Choisir une ligne et un jour</h2><p>Les départs sont évalués pour leur prochain jour de circulation.</p></div></div>
+  <form method="get" class="prediction-form">
+    <label class="f">
+      Ligne <em>*</em>
+      <select name="ligne" class="input" required>
+        <option value="">Sélectionner une ligne</option>
+        {% for ligne in lignes %}
+        <option value="{{ ligne }}" {% if ligne == ligne_selectionnee %}selected{% endif %}>{{ ligne }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="f">
+      Jour <em>*</em>
+      <select name="jour" class="input" required>
+        <option value="">Sélectionner un jour</option>
+        {% for valeur, libelle in jours %}
+        <option value="{{ valeur }}" {% if valeur == jour_selectionne %}selected{% endif %}>{{ libelle }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="btn primary" type="submit">Afficher la prédiction</button>
+  </form>
+
+  {% if erreur %}<div class="prediction-error" role="alert">{{ erreur }}</div>{% endif %}
+
+  {% if predictions %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Départ</th><th>Destination</th><th>Heure</th><th>Taux prévu</th><th>Niveau</th></tr></thead>
+      <tbody>
+        {% for prediction in predictions %}
+        <tr{% if prediction.forte_affluence %} class="forte-affluence"{% endif %}>
+          <td>{{ prediction.transport.depart }}</td>
+          <td>{{ prediction.transport.destination }}</td>
+          <td>{{ prediction.transport.heure_depart|time:"H:i" }}</td>
+          <td><strong>{{ prediction.pourcentage|floatformat:1 }} %</strong></td>
+          <td><span class="badge affluence-{{ prediction.classe }}">{{ prediction.niveau }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
