@@ -9,6 +9,7 @@ class Evenement(models.Model):
     date_heure = models.DateTimeField(null=False, blank=False)
     lieu = models.CharField(max_length=20, null=False, blank=False)
     capacite = models.PositiveIntegerField(null=False, blank=False)
+    nb_participants = models.PositiveIntegerField(null=True, blank=True)  # rempli quand l'événement est terminé
     statut = models.CharField(max_length=20, choices=[('p','Prevu'), ('EC','En_cours'), ('t','Termine'), ('a','Annule')])
 
 
