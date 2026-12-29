@@ -66,11 +66,12 @@ class EvenementIntegrationTests(TestCase):
 
     def test_agents_can_create_update_and_delete_events(self):
         self.client.force_login(self.agent)
+        future_date = (timezone.localdate() + timedelta(days=1)).isoformat() + 'T16:00'
         response = self.client.post(reverse('Evenement:create_evenement'), {
             'nom': 'Événement agent',
             'description': 'Créé par un agent municipal',
             'type': 'r',
-            'date_heure': '2026-12-05T16:00',
+            'date_heure': future_date,
             'lieu': 'Mairie',
             'capacite': 40,
             'statut': 'p',
@@ -84,7 +85,7 @@ class EvenementIntegrationTests(TestCase):
                 'nom': 'Événement modifié',
                 'description': 'Modifié par un agent municipal',
                 'type': 'r',
-                'date_heure': '2026-12-05T16:00',
+                'date_heure': future_date,
                 'lieu': 'Mairie',
                 'capacite': 45,
                 'statut': 'p',
@@ -100,11 +101,12 @@ class EvenementIntegrationTests(TestCase):
 
     def test_administrator_can_create_event_with_generated_id(self):
         self.client.force_login(self.admin)
+        future_date = (timezone.localdate() + timedelta(days=1)).isoformat() + 'T16:00'
         response = self.client.post(reverse('Evenement:create_evenement'), {
             'nom': 'Réunion publique',
             'description': 'Réunion de quartier',
             'type': 'r',
-            'date_heure': '2026-12-05T16:00',
+            'date_heure': future_date,
             'lieu': 'Mairie',
             'capacite': 40,
             'statut': 'p',

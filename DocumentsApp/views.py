@@ -4,9 +4,15 @@ from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
+
+
 from .exports import documents_csv, documents_excel, documents_pdf
 from .forms import DocumentFilterForm, DocumentForm
 from .models import document
+from django.shortcuts import render
+from .ia import recherche_intelligente
+
+
 
 
 def filtered_documents(request):
@@ -117,3 +123,29 @@ def export_documents(request, export_format):
     response = HttpResponse(exporter(rows), content_type=content_type)
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
+
+
+@login_required
+def recherche_ia(request):
+    q = request.GET.get('q', '')
+    return render(request, 'document/recherche_ia.html', {'q': q, 'resultats': recherche_intelligente(q)})
+
+
+
+
+from django.http import JsonResponse
+from .ia_classification import suggerer_categorie
+
+
+@login_required
+def suggerer_categorie_api(request):
+    texte = f"{request.GET.get('nom', '')} {request.GET.get('description', '')}".strip()
+    if not texte:
+        return JsonResponse({'erreur': "Écrivez d'abord le nom ou la description du document."}, status=400)
+    resultat = suggerer_categorie(texte)
+    if resultat is None:
+        return JsonResponse({'erreur': "Modèle non entraîné : lancez python manage.py entrainer_classification."}, status=503)
+    libelles = dict(document._meta.get_field('categorie').choices)
+    resultat['libelle'] = libelles.get(resultat['categorie'], resultat['categorie'])
+    resultat['top3'] = [[libelles.get(c, c), p] for c, p in resultat['top3']]
+    return JsonResponse(resultat)

@@ -19,6 +19,25 @@
       </label>
       {% endfor %}
     </div>
+    <div style="margin:16px 0">
+      <button class="btn" type="button" id="btn-predire">🔮 Prédire le nombre de participants</button>
+      <span id="resultat-ia" style="margin-left:12px;font-weight:600"></span>
+    </div>
+    <script>
+    document.getElementById('btn-predire').addEventListener('click', async () => {
+      const v = id => document.getElementById(id)?.value || '';
+      const params = new URLSearchParams({
+        type: v('id_type'), date_heure: v('id_date_heure'), lieu: v('id_lieu'), capacite: v('id_capacite')
+      });
+      const zone = document.getElementById('resultat-ia');
+      zone.textContent = 'Calcul en cours…';
+      const rep = await fetch("{% url 'Evenement:predire_participants' %}?" + params);
+      const data = await rep.json();
+      zone.textContent = data.erreur
+        ? data.erreur
+        : `Participants prévus par l'IA : ${data.participants} (${data.taux} % de la capacité)`;
+    });
+    </script>
     <div class="form-actions">
       <a class="btn" href="{% url 'Evenement:liste_evenement' %}">Annuler</a>
       <button class="btn primary" type="submit">Enregistrer</button>

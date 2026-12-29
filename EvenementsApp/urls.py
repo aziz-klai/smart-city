@@ -8,4 +8,5 @@ urlpatterns = [
     path('delete/<int:pk>/', Delete_Evenement.as_view(), name='delete_evenement'),
     path('create/', Create_Evenement.as_view(), name='create_evenement'),
     path('update/<int:pk>/', Update_Evenement.as_view(), name='update_evenement'),
+    path('predire/', predire_participants_api, name='predire_participants'),
 ]
