@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
+import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-983aiw)iwo=sa3y33151)5@k^)#p9mi+9$q88b2w%tlkl!m(d5'
+
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -48,6 +49,10 @@ AUTH_USER_MODEL = 'utilisateurs.Utilisateur'
 LOGIN_URL = 'utilisateurs:connexion'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'utilisateurs:connexion'
+AI_DEMO_MODE = os.environ.get(
+    'SMARTCITY_AI_DEMO_MODE',
+    str(DEBUG),
+).strip().lower() in {'1', 'true', 'yes', 'on'}
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -71,6 +76,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'utilisateurs.context_processors.alertes_non_lues',
             ],
         },
     },
@@ -131,8 +137,42 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# .env simple (une paire NOM=valeur par ligne), priorité à l'environnement.
+def _charger_email():
+    fichier = BASE_DIR / '.env'
+    if fichier.is_file():
+        for ligne in fichier.read_text(encoding='utf-8-sig').splitlines():
+            cle, sep, valeur = ligne.partition('=')
+            if sep and cle.strip() in {
+                'EMAIL_HOST', 'EMAIL_PORT', 'EMAIL_USE_TLS', 'EMAIL_HOST_USER',
+                'EMAIL_HOST_PASSWORD', 'DEFAULT_FROM_EMAIL', 'EMAIL_TIMEOUT', 'OTP_SECRET',
+                'DJANGO_SECRET_KEY', 'EMAIL_MODE', 'GMAIL_CREDENTIALS_PATH', 'GMAIL_TOKEN_PATH',
+            }:
+                os.environ.setdefault(cle.strip(), valeur.strip())
+
+
+_charger_email()
+from django.core.management.utils import get_random_secret_key
+
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY') or get_random_secret_key()
+EMAIL_MODE = os.getenv('EMAIL_MODE', 'smtp').strip().lower() or 'smtp'
+GMAIL_BACKEND = 'utilisateurs.services.gmail.GmailBackend'
+EMAIL_BACKEND = {'smtp': 'django.core.mail.backends.smtp.EmailBackend',
+                 'gmail': GMAIL_BACKEND}[EMAIL_MODE]
+_secrets = Path.home() / 'SmartCitySecrets'
+GMAIL_CREDENTIALS_PATH = Path(os.getenv('GMAIL_CREDENTIALS_PATH') or _secrets / 'credentials.json').expanduser()
+GMAIL_TOKEN_PATH = Path(os.getenv('GMAIL_TOKEN_PATH') or _secrets / 'token.json').expanduser()
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT') or '587')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').lower() == 'true'
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER
+EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT') or '10')
+OTP_SECRET = os.getenv('OTP_SECRET', '')
+OTP_MAX_IP = 20
+OTP_MAX_COMPTE = 5
+OTP_RENVOI = 30
+OTP_DUREE = 300
+OTP_ESSAIS = 5
+OTP_AUTORISATION = 600

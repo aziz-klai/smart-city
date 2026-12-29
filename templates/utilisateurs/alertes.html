@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Alertes de connexion{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="crumbs"><a href="{% url 'utilisateurs:ia_dashboard' %}?source=reel">Smart Security AI</a> <span>›</span> <span>Alertes</span></div><h1>Alertes de connexion</h1><p>Les alertes assistent l’administrateur et ne désactivent jamais un compte automatiquement.</p></div></div>
+<section class="card panel">
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>Utilisateur</th><th>Indices</th><th>Risque</th><th>Statut</th><th></th></tr></thead><tbody>
+  {% for alerte in alertes %}
+  <tr><td>{{ alerte.creee_le|date:"d/m/Y H:i" }}</td><td>{% if alerte.utilisateur %}{{ alerte.utilisateur.email }}{% else %}Utilisateur inconnu{% endif %}</td><td>{% for indice in alerte.indices %}<span class="tag">{{ indice }}</span> {% endfor %}</td><td><span class="badge s-{{ alerte.niveau_risque }}">{{ alerte.get_niveau_risque_display }}</span></td><td>{{ alerte.get_statut_display }}</td><td><a class="btn sm" href="{% url 'utilisateurs:detail_alerte' alerte.pk %}">Consulter</a></td></tr>
+  {% empty %}<tr><td colspan="6" class="empty">Aucune alerte de connexion.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

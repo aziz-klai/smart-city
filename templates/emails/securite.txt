@@ -1,0 +1,12 @@
+{% autoescape off %}Bonjour {{ prenom }},
+
+{% if code %}Utilisez ce code pour réinitialiser votre mot de passe.
+
+{{ code }}
+
+Valable pendant 5 minutes.{% else %}Votre mot de passe a été modifié le {{ date }} à {{ heure }}.
+
+Si vous n'êtes pas à l'origine de cette modification,
+contactez immédiatement votre administrateur.{% endif %}
+
+L'équipe Smart City.{% endautoescape %}
