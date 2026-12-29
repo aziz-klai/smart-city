@@ -11,6 +11,7 @@
     <a class="btn" href="{% url 'Document:exportdocument' 'csv' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Exporter CSV</a>
     <a class="btn" href="{% url 'Document:exportdocument' 'excel' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Exporter Excel</a>
     <a class="btn" href="{% url 'Document:exportdocument' 'pdf' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Rapport PDF</a>
+    <a class="btn" href="{% url 'Document:recherche_ia' %}">✨ Recherche IA</a>
     <a class="btn primary" href="{% url 'Document:createdocument' %}">Ajouter un document</a>
   </div>
 </div>
