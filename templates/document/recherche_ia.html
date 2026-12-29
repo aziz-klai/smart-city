@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Recherche intelligente — Documents{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="crumbs">
+      <a href="{% url 'dashboard' %}">Accueil</a>
+      <span>› <a href="{% url 'Document:listdocument' %}">Documents</a> › Recherche IA</span>
+    </div>
+    <h1>Recherche intelligente <span class="ai-badge">IA</span></h1>
+    <p>Décrivez en langage naturel le document que vous cherchez.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'Document:listdocument' %}">Retour à la liste</a>
+  </div>
+</div>
+
+<div class="card panel">
+  <form method="get" style="padding:20px 22px;display:flex;gap:12px;flex-wrap:wrap">
+    <input class="input" type="search" name="q" value="{{ q }}" autofocus
+           placeholder="Ex. : Je cherche les documents concernant les autorisations de construction"
+           style="flex:1;min-width:280px;font-size:16px;padding:12px 14px">
+    <button class="btn primary" type="submit">Rechercher</button>
+  </form>
+
+  {% if q %}
+  <div class="panel-head">
+    <div>
+      <h2>Résultats <span class="count">{{ resultats|length }}</span></h2>
+      <p>Classés du plus pertinent au moins pertinent, synonymes métier inclus.</p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Document</th><th>Type</th><th>Catégorie</th><th>Statut</th><th>Pertinence</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for doc, score in resultats %}
+        <tr>
+          <td><div class="cell-main"><div><strong>{{ doc.nom_doc }}</strong><small>{{ doc.description|truncatechars:70 }}</small></div></div></td>
+          <td>{{ doc.get_type_doc_display }}</td>
+          <td><span class="tag">{{ doc.get_categorie_display }}</span></td>
+          <td><span class="badge s-{{ doc.statut|lower }}">{{ doc.get_statut_display }}</span></td>
+          <td style="min-width:150px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <div style="flex:1;height:8px;background:#e5e7eb;border-radius:8px;overflow:hidden">
+                <div style="width:{{ score }}%;height:100%;background:#7c3aed"></div>
+              </div>
+              <b>{{ score }} %</b>
+            </div>
+          </td>
+          <td><a class="btn sm" href="{% url 'Document:detaildocument' pk=doc.pk %}">Voir</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="empty">Aucun document ne correspond à votre demande. Essayez d'autres mots.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
