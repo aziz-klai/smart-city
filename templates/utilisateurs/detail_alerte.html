@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Détail de l’alerte{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="crumbs"><a href="{% url 'utilisateurs:alertes' %}">Alertes</a> <span>›</span> <span>Détail</span></div><h1>Connexion inhabituelle</h1><p>Évaluation indicative par le modèle, à confirmer par un administrateur.</p></div></div>
+{% if messages %}{% for message in messages %}<div class="alert {{ message.tags }}">{{ message }}</div>{% endfor %}{% endif %}
+<section class="card section">
+  <div class="kv">
+    <div><span>Utilisateur</span><b>{% if alerte.utilisateur %}{{ alerte.utilisateur.email }}{% else %}Utilisateur non identifié{% endif %}</b></div>
+    <div><span>Date et heure</span><b>{{ alerte.connexion.date_heure|date:"d/m/Y H:i:s" }}</b></div>
+    <div><span>Résultat</span><b>{% if alerte.connexion.succes %}Connexion réussie{% else %}Tentative échouée{% endif %}</b></div>
+    <div><span>IP pseudonymisée</span><b><code>{{ alerte.connexion.adresse_ip_pseudonymisee }}</code></b></div>
+    <div><span>Navigateur</span><b>{{ alerte.connexion.navigateur|default:"Inconnu" }}</b></div>
+    <div><span>Échecs récents</span><b>{{ alerte.connexion.echecs_recents }}</b></div>
+    <div><span>Risque indicatif</span><b>{{ alerte.get_niveau_risque_display }}</b></div>
+    <div><span>Source du modèle</span><b>{{ alerte.connexion.source_modele|default:"non disponible" }}</b></div>
+    <div><span>Statut</span><b>{{ alerte.get_statut_display }}</b></div>
+  </div>
+  <h2 style="margin:22px 0 10px">Indices</h2>
+  <ul>{% for indice in alerte.indices %}<li>{{ indice }}</li>{% empty %}<li>Aucun indice disponible.</li>{% endfor %}</ul>
+  {% if alerte.traitee_par %}<p style="margin-top:12px">Traité par {{ alerte.traitee_par.email }} le {{ alerte.traitee_le|date:"d/m/Y H:i" }}.</p>{% endif %}
+  {% if alerte.statut == 'a_traiter' %}
+  <div class="actions" style="margin-top:22px">
+    <form method="post" action="{% url 'utilisateurs:traiter_alerte' alerte.pk %}">{% csrf_token %}<input type="hidden" name="statut" value="confirmee"><button class="btn primary" type="submit">Confirmer l’anomalie</button></form>
+    <form method="post" action="{% url 'utilisateurs:traiter_alerte' alerte.pk %}">{% csrf_token %}<input type="hidden" name="statut" value="fausse_alerte"><button class="btn" type="submit">Signaler une fausse alerte</button></form>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

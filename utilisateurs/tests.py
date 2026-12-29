@@ -1,12 +1,16 @@
 import csv
 from datetime import timedelta
 from io import BytesIO, StringIO
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import load_workbook
-from .models import Utilisateur
+from .models import AlerteConnexion, JournalConnexion, Utilisateur
+from .services.ia import ModeleIAIndisponible
+from .services.ia.anomaly import analyser_evenement
+from .services.ia.forecast import construire_series_horaires
 
 
 class UtilisateursCRUDTests(TestCase):
@@ -518,4 +522,218 @@ class UtilisateursSprint2Tests(TestCase):
         self.assertTrue(modification.context['form'].non_field_errors())
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.is_staff)
+
+
+class UtilisateursIAConnexionTests(TestCase):
+    def setUp(self):
+        self.admin = Utilisateur.objects.create_superuser(
+            email='ia-admin@example.com',
+            password='SecureTestPass123!',
+            nom='Admin',
+            prenom='IA',
+        )
+        self.agent = Utilisateur.objects.create_user(
+            email='ia-agent@example.com',
+            password='SecureTestPass123!',
+            nom='Agent',
+            prenom='IA',
+        )
+
+    def test_login_signals_log_success_and_failed_email_without_password(self):
+        with patch('utilisateurs.signals._analyser_tentative'):
+            response = self.client.post(reverse('utilisateurs:connexion'), {
+                'username': self.agent.email,
+                'password': 'SecureTestPass123!',
+            })
+        self.assertEqual(response.status_code, 302)
+        succes = JournalConnexion.objects.get()
+        self.assertTrue(succes.succes)
+        self.assertEqual(succes.utilisateur, self.agent)
+        self.assertEqual(len(succes.adresse_ip_pseudonymisee), 64)
+        self.assertNotEqual(succes.adresse_ip_pseudonymisee, '127.0.0.1')
+
+        self.client.logout()
+        with patch('utilisateurs.signals._analyser_tentative'):
+            self.client.post(reverse('utilisateurs:connexion'), {
+                'username': self.agent.email,
+                'password': 'IncorrectSecret123!',
+            })
+        echec = JournalConnexion.objects.get(succes=False)
+        self.assertEqual(echec.utilisateur, self.agent)
+        self.assertEqual(echec.echecs_recents, 0)
+        self.assertNotIn('IncorrectSecret123!', repr(echec.__dict__))
+
+    def test_unrecognized_login_does_not_store_the_supplied_identifier(self):
+        with patch('utilisateurs.signals._analyser_tentative'):
+            self.client.post(reverse('utilisateurs:connexion'), {
+                'username': 'private-unknown@example.com',
+                'password': 'NeverStoreThis123!',
+            })
+        journal = JournalConnexion.objects.get()
+        self.assertIsNone(journal.utilisateur)
+        self.assertNotIn('private-unknown@example.com', repr(journal.__dict__))
+        self.assertNotIn('NeverStoreThis123!', repr(journal.__dict__))
+
+    def test_login_succeeds_when_no_ai_model_is_available(self):
+        with self.assertLogs('utilisateurs.signals', level='ERROR'):
+            with patch(
+                'utilisateurs.signals.charger_modele',
+                side_effect=ModeleIAIndisponible('model absent'),
+            ):
+                response = self.client.post(reverse('utilisateurs:connexion'), {
+                    'username': self.agent.email,
+                    'password': 'SecureTestPass123!',
+                })
+        self.assertRedirects(response, reverse('dashboard'))
+        self.assertTrue(
+            JournalConnexion.objects.filter(
+                utilisateur=self.agent,
+                succes=True,
+            ).exists()
+        )
+
+    def test_ia_dashboard_and_alert_actions_are_staff_only(self):
+        dashboard_url = reverse('utilisateurs:ia_dashboard')
+        self.assertEqual(self.client.get(dashboard_url).status_code, 302)
+        self.client.force_login(self.agent)
+        self.assertEqual(self.client.get(dashboard_url).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(dashboard_url).status_code, 200)
+
+        connexion = JournalConnexion.objects.create(
+            utilisateur=self.agent,
+            succes=False,
+            indices_anomalie=['Horaire inhabituel'],
+            anomalie_detectee=True,
+        )
+        alerte = AlerteConnexion.objects.create(
+            connexion=connexion,
+            utilisateur=self.agent,
+            indices=['Horaire inhabituel'],
+        )
+        self.client.force_login(self.agent)
+        self.assertEqual(
+            self.client.get(reverse('utilisateurs:detail_alerte', args=[alerte.pk])).status_code,
+            403,
+        )
+        self.client.force_login(self.admin)
+        self.assertEqual(
+            self.client.get(reverse('utilisateurs:detail_alerte', args=[alerte.pk])).status_code,
+            200,
+        )
+        alerte.refresh_from_db()
+        self.assertTrue(alerte.lue)
+        self.assertEqual(
+            self.client.get(reverse('utilisateurs:traiter_alerte', args=[alerte.pk])).status_code,
+            405,
+        )
+        self.client.post(
+            reverse('utilisateurs:traiter_alerte', args=[alerte.pk]),
+            {'statut': AlerteConnexion.Statut.FAUSSE_ALERTE},
+        )
+        alerte.refresh_from_db()
+        self.assertEqual(alerte.statut, AlerteConnexion.Statut.FAUSSE_ALERTE)
+        self.assertEqual(alerte.traitee_par, self.admin)
+
+    def test_dashboard_keeps_demo_and_real_activity_separate(self):
+        maintenant = timezone.now()
+        JournalConnexion.objects.create(
+            utilisateur=self.agent,
+            date_heure=maintenant,
+            succes=True,
+        )
+        evenements_demo = [
+            {
+                'profil_id': 'agent_demo_001',
+                'date_heure': maintenant,
+                'succes': False,
+                'ip_pseudonym': 'demo-ip',
+                'navigateur': 'Chrome',
+                'echecs_recents': 1,
+                'anomalie_simulee': False,
+            },
+        ]
+        self.client.force_login(self.admin)
+        with (
+            patch('utilisateurs.views.charger_evenements_demo', return_value=evenements_demo),
+            patch(
+                'utilisateurs.views.charger_modele',
+                side_effect=ModeleIAIndisponible('model absent'),
+            ),
+        ):
+            demo = self.client.get(reverse('utilisateurs:ia_dashboard'), {'source': 'demo'})
+            reel = self.client.get(reverse('utilisateurs:ia_dashboard'), {'source': 'reel'})
+        self.assertEqual(demo.context['connexions_reussies'], 0)
+        self.assertEqual(demo.context['tentatives_echouees'], 1)
+        self.assertEqual(reel.context['connexions_reussies'], 2)
+        self.assertEqual(reel.context['tentatives_echouees'], 0)
+
+    def test_demo_simulation_is_admin_only_and_passes_profile_to_service(self):
+        url = reverse('utilisateurs:simuler_ia')
+        self.client.force_login(self.agent)
+        self.assertEqual(
+            self.client.post(url, {'profil_id': 'agent_demo_001'}).status_code,
+            403,
+        )
+        self.client.force_login(self.admin)
+        resultat = {
+            'profil_id': 'agent_demo_001',
+            'date_heure': timezone.now(),
+            'anomalie': True,
+            'prediction_modele': True,
+            'score': -0.5,
+            'indices': ['Horaire inhabituel'],
+            'niveau_risque': 'eleve',
+            'historique_suffisant': True,
+        }
+        with patch('utilisateurs.views.executer_simulation', return_value=resultat) as simuler:
+            response = self.client.post(url, {'profil_id': 'agent_demo_001'})
+        self.assertRedirects(
+            response,
+            f"{reverse('utilisateurs:ia_dashboard')}?source=demo",
+        )
+        simuler.assert_called_once_with('agent_demo_001')
+
+    def test_hourly_series_includes_empty_hours(self):
+        debut = timezone.now().replace(minute=0, second=0, microsecond=0)
+        dates, valeurs = construire_series_horaires([
+            {'date_heure': debut, 'succes': True},
+            {'date_heure': debut + timedelta(hours=2), 'succes': False},
+        ])
+        self.assertEqual(len(dates), 3)
+        self.assertEqual(valeurs, [1, 0, 0])
+
+    def test_one_failed_attempt_alone_is_not_an_anomaly(self):
+        class ModeleToujoursAnomalie:
+            def decision_function(self, valeurs):
+                return [-1.0]
+
+            def predict(self, valeurs):
+                return [-1]
+
+        maintenant = timezone.now()
+        historique = [
+            {
+                'date_heure': maintenant - timedelta(days=jour),
+                'succes': True,
+                'navigateur': 'Chrome',
+                'ip_pseudonym': 'ip-stable',
+                'echecs_recents': 0,
+            }
+            for jour in range(1, 7)
+        ]
+        resultat = analyser_evenement(
+            {'modele': ModeleToujoursAnomalie()},
+            {
+                'profil_id': str(self.agent.pk),
+                'date_heure': maintenant,
+                'succes': False,
+                'navigateur': 'Chrome',
+                'ip_pseudonym': 'ip-stable',
+                'echecs_recents': 1,
+            },
+            historique,
+        )
+        self.assertTrue(resultat['prediction_modele'])
+        self.assertFalse(resultat['anomalie'])
         self.assertTrue(self.admin.is_active)

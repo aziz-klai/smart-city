@@ -3,10 +3,24 @@ from django.contrib.auth.views import LoginView, LogoutView
 from . import views
 
 app_name = 'utilisateurs'
+from . import views_recuperation as recuperation
+
 urlpatterns = [
+    path('mot-de-passe-oublie/', recuperation.oubli, name='oubli'),
+    path('verification-otp/', recuperation.verification, name='verification_otp'),
+    path('renvoyer-otp/', recuperation.renvoi, name='renvoyer_otp'),
+    path('nouveau-mot-de-passe/', recuperation.nouveau, name='nouveau_mot_de_passe'),
     path('', LoginView.as_view(template_name='comptes/login.html'), name='connexion'),
     path('inscription/', views.inscription, name='inscription'),
     path('deconnexion/', LogoutView.as_view(), name='deconnexion'),
+    path('activite-securite-ia/', views.activite_securite_ia, name='ia_dashboard'),
+    path('alertes/compteur/', views.compteur_ia, name='compteur_ia'),
+    path('activite-securite-ia/etat/', views.etat_ia, name='etat_ia'),
+    path('activite-securite-ia/demo/', views.alerte_demo, name='alerte_demo'),
+    path('alertes/', views.alertes_connexion, name='alertes'),
+    path('alertes/<int:pk>/', views.detail_alerte, name='detail_alerte'),
+    path('alertes/<int:pk>/traitement/', views.traiter_alerte, name='traiter_alerte'),
+    path('activite-securite-ia/simulation/', views.simuler_connexion_inhabituelle, name='simuler_ia'),
     path('profil/', views.profil, name='profil'),
     path('profil/mot-de-passe/', views.mot_de_passe, name='mot_de_passe'),
     path('profil/desactiver/', views.desactiver_mon_compte, name='desactiver_mon_compte'),
