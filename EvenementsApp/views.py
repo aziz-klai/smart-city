@@ -262,3 +262,23 @@ class Update_Evenement(LoginRequiredMixin, UpdateView):
      success_url=reverse_lazy('Evenement:liste_evenement')  #redirection vers la liste après mise à jour
 
 # Create your views here.
+
+
+from datetime import datetime
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+from .ia import predire_depuis_valeurs
+
+@login_required
+def predire_participants_api(request):
+    try:
+        type_ = request.GET['type']
+        capacite = int(request.GET['capacite'])
+        lieu = request.GET.get('lieu', '')
+        dt = datetime.fromisoformat(request.GET['date_heure'])
+    except (KeyError, ValueError):
+        return JsonResponse({'erreur': "Remplissez le type, la date, le lieu et la capacité."}, status=400)
+    n = predire_depuis_valeurs(type_, dt, lieu, capacite)
+    if n is None:
+        return JsonResponse({'erreur': "Modèle non entraîné : lancez entrainer_participants."}, status=503)
+    return JsonResponse({'participants': n, 'taux': round(n * 100 / capacite) if capacite else 0})

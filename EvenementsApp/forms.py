@@ -8,10 +8,11 @@ class EvenementForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         today = timezone.localdate().isoformat()
-        self.fields['date_heure'].widget.attrs.update({
-            'min': f'{today}T00:00',
-            'class': 'input',
-        })
+        self.fields['date_heure'].widget.attrs.update({'min': f'{today}T00:00', 'class': 'input'})
+        if not self.instance.pk:
+            self.fields.pop('nb_participants', None)
+        else:
+            self.fields['nb_participants'].label = "Nombre réel de participants (après l'événement)"
 
     class Meta:
         model = Evenement
@@ -30,6 +31,9 @@ class EvenementForm(forms.ModelForm):
     def clean_date_heure(self):
         date_heure = self.cleaned_data.get('date_heure')
         if date_heure is None:
+            return date_heure
+
+        if self.instance.pk and date_heure == self.instance.date_heure:
             return date_heure
 
         if timezone.is_aware(date_heure):

@@ -21,6 +21,29 @@
         <label class="f full" for="{{ form.description.id_for_label }}">Description <em>*</em>{{ form.description }}{% if form.description.errors %}<span class="help">{{ form.description.errors|join:", " }}</span>{% endif %}</label>
       </div>
     </div>
+    <div style="padding:0 22px 16px">
+      <button class="btn" type="button" id="btn-suggerer">Suggérer la catégorie (IA)✨</button>
+      <div id="resultat-ia" style="margin-top:10px;font-size:14px"></div>
+    </div>
+    <script>
+    document.getElementById('btn-suggerer').addEventListener('click', async () => {
+      const zone = document.getElementById('resultat-ia');
+      const params = new URLSearchParams({
+        nom: document.getElementById('id_nom_doc').value,
+        description: document.getElementById('id_description').value,
+      });
+      zone.textContent = 'Analyse en cours…';
+      const reponse = await fetch("{% url 'Document:suggerer_categorie' %}?" + params);
+      const data = await reponse.json();
+      if (data.erreur) { zone.textContent = data.erreur; return; }
+
+      document.getElementById('id_categorie').value = data.categorie;
+      const autres = data.top3.slice(1).map(([lib, p]) => `${lib} (${p} %)`).join(', ');
+      zone.innerHTML = data.incertain
+        ? `⚠️ Suggestion incertaine : <b>${data.libelle}</b> (${data.confiance} %). Vérifiez la catégorie. Autres possibilités : ${autres}`
+        : `✅ Catégorie proposée : <b>${data.libelle}</b> (${data.confiance} % de confiance). Autres possibilités : ${autres}`;
+    });
+    </script>
     <div class="modal-foot"><a class="btn" href="{% url 'Document:listdocument' %}">Annuler</a><button class="btn primary" type="submit">Enregistrer</button></div>
   </form>
 </div>
