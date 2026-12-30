@@ -77,31 +77,3 @@ class Transport(models.Model):
     def get_jourdecirculation_display(self):
         libelles = dict(self.JOUR_CIRCULATION_CHOICES)
         return ', '.join(libelles.get(jour, jour) for jour in self.liste_jours)
-
-
-class HistoriqueTrajet(models.Model):
-    transport = models.ForeignKey(
-        Transport,
-        on_delete=models.CASCADE,
-        related_name='historiques',
-        verbose_name='Transport',
-    )
-    numero_ligne = models.CharField(max_length=20, verbose_name='Numéro de ligne')
-    destination = models.CharField(max_length=100, verbose_name='Destination')
-    date = models.DateField(verbose_name='Date du trajet')
-    heure = models.TimeField(verbose_name='Heure du trajet')
-    nb_passagers = models.PositiveIntegerField(verbose_name='Nombre de passagers')
-    capacite = models.PositiveIntegerField(verbose_name='Capacité')
-
-    class Meta:
-        verbose_name = 'historique de trajet'
-        verbose_name_plural = 'historiques de trajets'
-        constraints = [
-            models.UniqueConstraint(
-                fields=('transport', 'date', 'heure'),
-                name='unique_historique_transport_date_heure',
-            ),
-        ]
-
-    def __str__(self):
-        return f'{self.numero_ligne} - {self.destination} ({self.date} {self.heure})'

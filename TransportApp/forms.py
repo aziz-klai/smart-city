@@ -2,6 +2,11 @@ import re
 
 from django import forms
 from .models import Transport
+from .lieux_tunisie import (
+    LIEUX_PAR_CLE,
+    LIEUX_TUNISIE_TRIES,
+    normaliser_lieu,
+)
 
 
 class TrimmedChoiceField(forms.ChoiceField):
@@ -9,6 +14,27 @@ class TrimmedChoiceField(forms.ChoiceField):
         if isinstance(value, str):
             value = value.strip()
         return super().to_python(value)
+
+
+class EmptyOptionSelect(forms.Select):
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        option = super().create_option(
+            name,
+            value,
+            label,
+            selected,
+            index,
+            subindex=subindex,
+            attrs=attrs,
+        )
+        if value == '':
+            option['attrs'].update({'disabled': True, 'hidden': True})
+        return option
+
+
+class LieuChoiceField(TrimmedChoiceField):
+    def valid_value(self, value):
+        return isinstance(value, str) and normaliser_lieu(value) in LIEUX_PAR_CLE
 
 
 class TrimmedMultipleChoiceField(forms.MultipleChoiceField):
@@ -44,8 +70,8 @@ class TransportForm(forms.ModelForm):
     }
 
     type_vehicule = TrimmedChoiceField(
-        choices=Transport.TYPE_VEHICULE_CHOICES,
-        widget=forms.Select(attrs={'class': 'input'}),
+        choices=[('', ''), *Transport.TYPE_VEHICULE_CHOICES],
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
         label='Type de véhicule',
         required=True,
     )
@@ -56,9 +82,21 @@ class TransportForm(forms.ModelForm):
         required=True,
     )
     etat = TrimmedChoiceField(
-        choices=Transport.ETAT_CHOICES,
-        widget=forms.Select(attrs={'class': 'input'}),
+        choices=[('', ''), *Transport.ETAT_CHOICES],
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
         label='État',
+        required=True,
+    )
+    depart = LieuChoiceField(
+        choices=[('', ''), *((lieu, lieu) for lieu in LIEUX_TUNISIE_TRIES)],
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
+        label='Départ',
+        required=True,
+    )
+    destination = LieuChoiceField(
+        choices=[('', ''), *((lieu, lieu) for lieu in LIEUX_TUNISIE_TRIES)],
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
+        label='Destination',
         required=True,
     )
 
@@ -92,8 +130,6 @@ class TransportForm(forms.ModelForm):
             'numeroLigne': forms.TextInput(attrs={'class': 'input'}),
             'matricule_vehicule': forms.TextInput(attrs={'class': 'input'}),
             'type_vehicule': forms.Select(attrs={'class': 'input'}),
-            'depart': forms.TextInput(attrs={'class': 'input'}),
-            'destination': forms.TextInput(attrs={'class': 'input'}),
             'capacite': forms.NumberInput(attrs={'class': 'input', 'min': 1}),
             'heure_depart': forms.TimeInput(attrs={'class': 'input', 'type': 'time'}),
             'heure_arrivee': forms.TimeInput(attrs={'class': 'input', 'type': 'time'}),
@@ -109,6 +145,12 @@ class TransportForm(forms.ModelForm):
             )
         if self.instance and self.instance.pk:
             self.initial['jourdecirculation'] = self.instance.liste_jours
+        else:
+            self.initial['type_vehicule'] = ''
+            self.initial['etat'] = ''
+            self.initial['depart'] = ''
+            self.initial['destination'] = ''
+            self.initial['jourdecirculation'] = []
 
     def clean_jourdecirculation(self):
         return ','.join(self.cleaned_data['jourdecirculation'])
@@ -127,27 +169,30 @@ class TransportForm(forms.ModelForm):
 
     def clean_numeroLigne(self):
         numero = self.cleaned_data['numeroLigne'].strip().upper()
-        if not re.fullmatch(r'[A-Z0-9]+', numero):
+        if not re.fullmatch(r'[A-Z]{0,2}\d{1,3}[A-Z]?', numero):
             raise forms.ValidationError(
-                'Utilisez uniquement des lettres et des chiffres, par exemple L01, 12 ou 5A.'
+                'Format requis : au plus 2 lettres, 1 à 3 chiffres, puis '
+                'éventuellement 1 lettre (ex. L01, 12 ou 5A).'
             )
         return numero
 
     def clean_depart(self):
         depart = self.cleaned_data['depart'].strip()
-        if len(depart) < 2:
-            raise forms.ValidationError("Le départ doit contenir au moins 2 caractères.")
-        if not any(caractere.isalpha() for caractere in depart):
-            raise forms.ValidationError("Le départ doit contenir au moins une lettre.")
-        return depart
+        lieu = LIEUX_PAR_CLE.get(normaliser_lieu(depart))
+        if not lieu:
+            raise forms.ValidationError(
+                'Choisissez un lieu tunisien proposé dans la liste.'
+            )
+        return lieu
 
     def clean_destination(self):
         destination = self.cleaned_data['destination'].strip()
-        if len(destination) < 2:
-            raise forms.ValidationError("La destination doit contenir au moins 2 caractères.")
-        if not any(caractere.isalpha() for caractere in destination):
-            raise forms.ValidationError("La destination doit contenir au moins une lettre.")
-        return destination
+        lieu = LIEUX_PAR_CLE.get(normaliser_lieu(destination))
+        if not lieu:
+            raise forms.ValidationError(
+                'Choisissez un lieu tunisien proposé dans la liste.'
+            )
+        return lieu
 
     def clean_capacite(self):
         capacite = self.cleaned_data['capacite']
@@ -168,7 +213,7 @@ class TransportForm(forms.ModelForm):
         heure_arrivee = data.get('heure_arrivee')
         if depart and destination and depart.lower() == destination.lower():
             self.add_error(
-                None,
+                'destination',
                 'Le départ et la destination doivent être différents.',
             )
         if heure_depart and heure_arrivee and heure_arrivee <= heure_depart:
@@ -191,7 +236,6 @@ class TransportForm(forms.ModelForm):
             or data.get('etat') == 'hors_service'
         ):
             return data
-
         transports = Transport.objects.exclude(etat='hors_service')
         if self.instance.pk:
             transports = transports.exclude(pk=self.instance.pk)
@@ -203,7 +247,7 @@ class TransportForm(forms.ModelForm):
         ).exclude(jourdecirculation='')
         if any(jours.intersection(transport.liste_jours) for transport in doublon):
             self.add_error(
-                None,
+                'numeroLigne',
                 'Un transport identique existe déjà pour cette ligne, ce départ, '
                 "cette heure et au moins un jour sélectionné."
             )
@@ -215,8 +259,46 @@ class TransportForm(forms.ModelForm):
         )
         if any(jours.intersection(transport.liste_jours) for transport in chevauchement):
             self.add_error(
-                None,
+                'matricule_vehicule',
                 'Ce véhicule est déjà affecté à un transport qui chevauche cet horaire '
                 'un même jour.'
             )
         return data
+
+
+class PredictionAffluenceForm(forms.Form):
+    HEURES_CHOICES = [('', '')] + [
+        (f'{heure:02}:00', f'{heure:02}:00')
+        for heure in range(24)
+    ]
+
+    jour = TrimmedChoiceField(
+        choices=[('', ''), *Transport.JOUR_CIRCULATION_CHOICES],
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
+        label='Jour',
+        required=True,
+    )
+    heure = TrimmedChoiceField(
+        choices=HEURES_CHOICES,
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
+        label='Heure de départ',
+        required=True,
+    )
+    type_vehicule = TrimmedChoiceField(
+        choices=[('', ''), *Transport.TYPE_VEHICULE_CHOICES],
+        widget=EmptyOptionSelect(attrs={'class': 'input'}),
+        label='Type de véhicule',
+        required=True,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound:
+            self.initial.update({nom: '' for nom in self.fields})
+        for field in self.fields.values():
+            field.error_messages['required'] = (
+                f'Le champ « {field.label} » est obligatoire.'
+            )
+            field.error_messages['invalid_choice'] = (
+                'Sélectionnez une option valide.'
+            )

@@ -1,23 +1,19 @@
 import csv
 import re
-import tempfile
-from datetime import date, time, timedelta
+from datetime import time
 from io import BytesIO, StringIO
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from django.contrib import admin
-from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from utilisateurs.models import Utilisateur
 from openpyxl import load_workbook
 
-from .affluence import construire_caracteristiques
 from .forms import TransportForm
-from .models import HistoriqueTrajet, Transport
+from .lieux_tunisie import LIEUX_TUNISIE_TRIES
+from .models import Transport
 
 
 class TransportIntegrationTests(TestCase):
@@ -110,6 +106,30 @@ class TransportIntegrationTests(TestCase):
         self.assertIn('type_vehicule', response.context['form'].errors)
         self.assertFalse(Transport.objects.filter(numeroLigne='12').exists())
 
+    def test_location_difference_error_is_rendered_under_destination(self):
+        self.client.force_login(self.agent)
+        data = self.transport_data()
+        data['destination'] = 'Centre-ville'
+        response = self.client.post(
+            reverse('Transport:ajouter_transport'),
+            data,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('destination', response.context['form'].errors)
+        self.assertNotContains(response, 'class="alert error"')
+        html = response.content.decode()
+        destination_field = re.search(
+            r'<label class="f">\s*<span>Destination <em>\*</em></span>.*?</label>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(destination_field)
+        self.assertIn(
+            'Le départ et la destination doivent être différents',
+            destination_field.group(),
+        )
+
 class Sprint2TransportTests(TestCase):
     def setUp(self):
         self.client.force_login(get_user_model().objects.create_user(
@@ -135,11 +155,6 @@ class Sprint2TransportTests(TestCase):
     def test_export_pdf(self):
         r = self.client.get(reverse('Transport:export_pdf'))
         self.assertEqual(r['Content-Type'], 'application/pdf')
-
-    def test_statistiques(self):
-        r = self.client.get(reverse('Transport:statistiques'))
-        self.assertEqual(r.status_code, 200)
-
 
 class TransportFormValidationTests(TestCase):
     def transport_data(self, **overrides):
@@ -195,7 +210,7 @@ class TransportFormValidationTests(TestCase):
         self.assertEqual(form.cleaned_data['etat'], 'disponible')
 
     def test_supported_line_number_formats_are_accepted(self):
-        for numero_ligne in ('12', '5a'):
+        for numero_ligne in ('L01', '12', '5a', 'ab123c'):
             with self.subTest(numero_ligne=numero_ligne):
                 form = TransportForm(data=self.transport_data(
                     numeroLigne=numero_ligne,
@@ -209,12 +224,15 @@ class TransportFormValidationTests(TestCase):
     def test_invalid_line_and_vehicle_formats_are_rejected(self):
         for field, value in (
             ('numeroLigne', '5-A'),
+            ('numeroLigne', 'FARAH'),
             ('matricule_vehicule', '12 TU 4567'),
         ):
             with self.subTest(field=field):
                 form = TransportForm(data=self.transport_data(**{field: value}))
                 self.assertFalse(form.is_valid())
                 self.assertIn(field, form.errors)
+                if field == 'numeroLigne':
+                    self.assertIn('format requis', form.errors[field][0].lower())
 
     def test_default_field_errors_are_in_french(self):
         form = TransportForm(data=self.transport_data(
@@ -254,7 +272,57 @@ class TransportFormValidationTests(TestCase):
         form = TransportForm(data=self.transport_data(destination='centre-VILLE'))
 
         self.assertFalse(form.is_valid())
-        self.assertTrue(form.non_field_errors())
+        self.assertIn('destination', form.errors)
+        self.assertIn(
+            'Le départ et la destination doivent être différents.',
+            form.errors['destination'][0],
+        )
+
+    def test_locations_are_canonicalized_without_case_or_accent_sensitivity(self):
+        form = TransportForm(data=self.transport_data(
+            depart='ezzahra',
+            destination='aeroport tunis-carthage',
+        ))
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data['depart'], 'Ezzahra')
+        self.assertEqual(form.cleaned_data['destination'], 'Aéroport Tunis-Carthage')
+
+    def test_locations_outside_tunisia_are_rejected(self):
+        form = TransportForm(data=self.transport_data(depart='Paris'))
+
+        self.assertFalse(form.is_valid())
+        self.assertIn('depart', form.errors)
+
+    def test_add_form_starts_with_blank_choices_and_no_day_selected(self):
+        form = TransportForm()
+
+        for field_name in ('type_vehicule', 'etat', 'depart', 'destination'):
+            with self.subTest(field=field_name):
+                self.assertEqual(form[field_name].value(), '')
+                self.assertEqual(
+                    tuple(form.fields[field_name].choices[0]),
+                    ('', ''),
+                )
+                self.assertNotIn(
+                    'Choisir',
+                    str(form.fields[field_name].choices[0][1]),
+                )
+                option = re.search(
+                    r'<option\b[^>]*value=""[^>]*>',
+                    str(form[field_name]),
+                ).group()
+                self.assertIn('disabled', option)
+                self.assertIn('hidden', option)
+                self.assertIn('selected', option)
+        lieux_depart = [
+            valeur for valeur, _ in list(form.fields['depart'].choices)[1:]
+        ]
+        self.assertEqual(lieux_depart, list(LIEUX_TUNISIE_TRIES))
+        self.assertEqual(form['jourdecirculation'].value(), [])
+        jours_html = str(form['jourdecirculation'])
+        self.assertEqual(jours_html.count('type="checkbox"'), 7)
+        self.assertNotIn('checked', jours_html)
 
     def test_arrival_must_follow_departure(self):
         form = TransportForm(data=self.transport_data(heure_arrivee='08:00'))
@@ -279,7 +347,7 @@ class TransportFormValidationTests(TestCase):
                 if overrides.get('destination') == 'Centre-ville':
                     self.assertTrue(any(
                         'doivent être différents' in erreur
-                        for erreur in form.non_field_errors()
+                        for erreur in form.errors['destination']
                     ))
                 if 'jourdecirculation' in overrides:
                     self.assertIn('jourdecirculation', form.errors)
@@ -316,7 +384,8 @@ class TransportFormValidationTests(TestCase):
         ))
 
         self.assertFalse(form.is_valid())
-        self.assertTrue(form.non_field_errors())
+        self.assertIn('numeroLigne', form.errors)
+        self.assertIn('transport identique', form.errors['numeroLigne'][0].lower())
 
     def test_duplicate_rule_ignores_nonshared_days_and_out_of_service(self):
         Transport.objects.create(**{
@@ -337,7 +406,7 @@ class TransportFormValidationTests(TestCase):
             **self.transport_data(
                 numeroLigne='L02',
                 matricule_vehicule='123 TU 4567',
-                depart='Quartier',
+                depart='Quartier Nord',
                 heure_depart='08:30',
                 heure_arrivee='09:30',
                 jourdecirculation='lundi,mardi',
@@ -348,7 +417,11 @@ class TransportFormValidationTests(TestCase):
             jourdecirculation=['mardi'],
         ))
         self.assertFalse(form.is_valid())
-        self.assertTrue(form.non_field_errors())
+        self.assertIn('matricule_vehicule', form.errors)
+        self.assertIn(
+            'véhicule est déjà affecté',
+            form.errors['matricule_vehicule'][0].lower(),
+        )
 
         form = TransportForm(data=self.transport_data(
             jourdecirculation=['mercredi'],
@@ -360,7 +433,7 @@ class TransportFormValidationTests(TestCase):
             **self.transport_data(
                 numeroLigne='L02',
                 matricule_vehicule='123 TU 4567',
-                depart='Quartier',
+                depart='Quartier Nord',
                 heure_depart='08:30',
                 heure_arrivee='09:30',
                 etat='hors_service',
@@ -369,7 +442,7 @@ class TransportFormValidationTests(TestCase):
         Transport.objects.create(**{
             **self.transport_data(
                 numeroLigne='L03',
-                depart='Quartier',
+                depart='Quartier Nord',
                 matricule_vehicule='999 ZZ 8888',
                 heure_depart='09:00',
                 heure_arrivee='10:00',
@@ -416,6 +489,33 @@ class TransportFormValidationTests(TestCase):
             response,
             'value="mercredi" id="id_jourdecirculation_2" checked',
         )
+        self.assertEqual(response.context['form']['depart'].value(), 'Centre-ville')
+        self.assertEqual(response.context['form']['destination'].value(), 'Gare')
+        selections = {
+            'type_vehicule': 'Bus',
+            'etat': 'disponible',
+            'depart': 'Centre-ville',
+            'destination': 'Gare',
+        }
+        for field_name, value in selections.items():
+            option = re.search(
+                rf'<option\b(?=[^>]*value="{re.escape(value)}")[^>]*>',
+                str(response.context['form'][field_name]),
+            ).group()
+            self.assertIn('selected', option)
+        for field_name in ('type_vehicule', 'etat', 'depart', 'destination'):
+            option = re.search(
+                r'<option\b[^>]*value=""[^>]*>',
+                str(response.context['form'][field_name]),
+            ).group()
+            self.assertIn('disabled', option)
+            self.assertIn('hidden', option)
+            self.assertNotIn('selected', option)
+        self.assertContains(response, 'Tous les jours')
+        self.assertContains(response, 'data-jours-all')
+        self.assertContains(response, '.jour-option input{accent-color:var(--blue)}')
+        self.assertNotContains(response, 'jour-options-menu')
+        self.assertNotContains(response, '<datalist')
         self.assertContains(
             response,
             'name="heure_depart" value="08:00:00" class="input" required',
@@ -443,7 +543,7 @@ class TransportSprintOneAndTwoTests(TestCase):
             'numeroLigne': 'L01',
             'matricule_vehicule': '123 TU 4567',
             'type_vehicule': 'Bus',
-            'depart': 'Centre',
+            'depart': 'Tunis Centre',
             'destination': 'Gare',
             'capacite': 50,
             'heure_depart': '09:00',
@@ -458,8 +558,8 @@ class TransportSprintOneAndTwoTests(TestCase):
         first = self.create_transport()
         self.create_transport(
             numeroLigne='L02',
-            depart='Quartier',
-            destination='Port',
+            depart='Quartier Nord',
+            destination='Port de La Goulette',
             type_vehicule='Taxi collectif',
             etat='maintenance',
             heure_depart='08:00',
@@ -467,7 +567,7 @@ class TransportSprintOneAndTwoTests(TestCase):
         )
         third = self.create_transport(
             numeroLigne='L03',
-            depart='Centre',
+            depart='Tunis Centre',
             destination='Gare',
             etat='hors_service',
             heure_depart='07:00',
@@ -501,11 +601,108 @@ class TransportSprintOneAndTwoTests(TestCase):
             ['L03', 'L02', 'L01'],
         )
 
+    def test_search_results_are_ranked_by_relevance_unless_sorted_by_hour(self):
+        ligne = self.create_transport(
+            numeroLigne='12',
+            matricule_vehicule='888 TU 7777',
+            depart='Sfax',
+            heure_depart='10:00',
+        )
+        lieu = self.create_transport(
+            numeroLigne='L02',
+            matricule_vehicule='999 TU 8888',
+            depart='12 Centre',
+            heure_depart='09:00',
+        )
+        autre_champ = self.create_transport(
+            numeroLigne='L03',
+            matricule_vehicule='123 TU 4567',
+            depart='Sousse',
+            heure_depart='08:00',
+        )
+
+        response = self.client.get(reverse('Transport:liste_transports'), {'q': '12'})
+        self.assertEqual(
+            list(response.context['transports'].object_list),
+            [ligne, lieu, autre_champ],
+        )
+
+        response = self.client.get(
+            reverse('Transport:liste_transports'),
+            {'q': '12', 'tri': 'heure'},
+        )
+        self.assertEqual(
+            list(response.context['transports'].object_list),
+            [autre_champ, lieu, ligne],
+        )
+
+    def test_ajax_search_returns_updated_filtered_content_and_exports(self):
+        for numero in range(11):
+            self.create_transport(
+                numeroLigne=f'A{numero:02}',
+                matricule_vehicule=f'{numero:03} TU 4567',
+            )
+        cible = self.create_transport(
+            numeroLigne='Z99',
+            matricule_vehicule='999 TU 1234',
+        )
+
+        response = self.client.get(
+            reverse('Transport:liste_transports'),
+            {'q': 'Z99'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['total'], 1)
+        self.assertEqual(list(response.context['transports'].object_list), [cible])
+        self.assertEqual(response.context['statistiques']['total'], 1)
+        self.assertContains(response, 'id="transport-results"')
+        self.assertContains(
+            response,
+            f'href="{reverse("Transport:export_csv")}?q=Z99"',
+        )
+
+    def test_list_keeps_native_filter_and_pagination_fallbacks_with_ajax_history(self):
+        for numero in range(11):
+            self.create_transport(
+                numeroLigne=f'L{numero + 13}',
+                matricule_vehicule=f'{numero:03} TU 4567',
+            )
+
+        response = self.client.get(reverse('Transport:liste_transports'))
+
+        self.assertContains(response, 'method="get"')
+        self.assertContains(response, 'name="etat"')
+        self.assertContains(response, 'name="type_vehicule"')
+        self.assertContains(response, 'name="jour"')
+        self.assertContains(response, 'name="tri"')
+        self.assertContains(response, 'data-apply-transport-filters>Filtrer</button>')
+        self.assertContains(
+            response,
+            f'href="{reverse("Transport:liste_transports")}" data-transport-reset',
+        )
+        self.assertContains(response, 'href="?page=2"')
+        self.assertContains(response, "document.addEventListener('click'")
+        self.assertContains(response, "document.addEventListener('submit'")
+        self.assertContains(response, "window.addEventListener('popstate'")
+        self.assertContains(response, 'window.history.pushState')
+        self.assertContains(response, 'window.history.replaceState')
+        self.assertContains(response, 'function urlRechercheInstantanee()')
+        self.assertContains(response, 'new URLSearchParams(window.location.search)')
+        self.assertContains(response, 'valeursFiltresEnAttente(form)')
+        self.assertContains(response, 'declencheur.matches(\'[data-apply-transport-filters]\')')
+        self.assertNotContains(response, "document.addEventListener('change'")
+
     def test_pagination_preserves_active_filters(self):
-        for numero in range(12):
+        lieux_depart = (
+            'Tunis', 'Ariana', 'Ben Arous', 'Manouba', 'Nabeul', 'Zaghouan',
+            'Bizerte', 'Béja', 'Jendouba', 'Le Kef', 'Siliana', 'Sousse',
+        )
+        for numero, depart in enumerate(lieux_depart):
             self.create_transport(
                 numeroLigne=f'L{numero:02}',
-                depart=f'Arrêt {numero}',
+                depart=depart,
                 matricule_vehicule=f'{numero:03} TU 4567',
             )
 
@@ -518,7 +715,7 @@ class TransportSprintOneAndTwoTests(TestCase):
         self.assertEqual(response.context['page'].paginator.num_pages, 2)
         self.assertContains(response, 'href="?q=L&page=1"')
 
-    def test_statistics_include_day_and_line_distributions(self):
+    def test_list_statistics_include_filtered_status_type_and_day_distributions(self):
         self.create_transport(numeroLigne='L01')
         self.create_transport(
             numeroLigne='L01',
@@ -529,21 +726,27 @@ class TransportSprintOneAndTwoTests(TestCase):
             numeroLigne='L02',
             matricule_vehicule='888 TU 9999',
             jourdecirculation='mercredi',
+            etat='maintenance',
         )
 
-        response = self.client.get(reverse('Transport:statistiques'))
+        response = self.client.get(
+            reverse('Transport:liste_transports'),
+            {'etat': 'disponible'},
+        )
 
         self.assertContains(response, 'Répartition par jour')
-        self.assertContains(response, 'Répartition par ligne')
-        self.assertContains(response, '<td>Lundi</td><td>1</td>', html=True)
-        self.assertContains(response, '<td>Mardi</td><td>2</td>', html=True)
-        self.assertContains(response, '<td>Mercredi</td><td>2</td>', html=True)
-        self.assertContains(response, '<td>L01</td><td>2</td>', html=True)
-        self.assertContains(response, '<td>L02</td><td>1</td>', html=True)
+        self.assertContains(response, 'Répartition par état')
+        self.assertContains(response, '<span>Lundi</span><strong>1</strong>', html=True)
+        self.assertContains(response, '<span>Mardi</span><strong>2</strong>', html=True)
+        self.assertEqual(response.context['statistiques']['total'], 2)
+        self.assertEqual(response.context['statistiques']['disponibles'], 2)
+        self.assertEqual(response.context['statistiques']['maintenance'], 0)
+        self.assertEqual(response.context['statistiques']['capacite_totale'], 100)
+        self.assertEqual(response.context['statistiques']['types'][0]['libelle'], 'Bus')
 
     def test_all_exports_use_the_active_filters(self):
         self.create_transport(numeroLigne='L01')
-        self.create_transport(numeroLigne='L02', depart='Quartier')
+        self.create_transport(numeroLigne='L02', depart='Quartier Nord')
         params = {'q': 'L01'}
 
         csv_response = self.client.get(reverse('Transport:export_csv'), params)
@@ -577,7 +780,7 @@ class TransportSprintOneAndTwoTests(TestCase):
                 'numeroLigne': 'L09',
                 'matricule_vehicule': '123 TU 4567',
                 'type_vehicule': 'Bus',
-                'depart': 'Centre',
+                'depart': 'Tunis Centre',
                 'destination': 'Gare',
                 'capacite': '50',
                 'heure_depart': '09:00',
@@ -615,7 +818,7 @@ class AffluencePredictionTests(TestCase):
             'numeroLigne': 'L01',
             'matricule_vehicule': '123 TU 4567',
             'type_vehicule': 'Bus',
-            'depart': 'Centre',
+            'depart': 'Tunis Centre',
             'destination': 'Gare',
             'capacite': 50,
             'heure_depart': time(8, 0),
@@ -626,62 +829,8 @@ class AffluencePredictionTests(TestCase):
         data.update(overrides)
         return Transport.objects.create(**data)
 
-    def add_history(self, transport, numero_ligne=None, date_trajet=None):
-        return HistoriqueTrajet.objects.create(
-            transport=transport,
-            numero_ligne=numero_ligne or transport.numeroLigne,
-            destination=transport.destination,
-            date=date_trajet or date.today() - timedelta(days=7),
-            heure=transport.heure_depart,
-            nb_passagers=40,
-            capacite=50,
-        )
-
-    def test_history_features_exclude_same_day_and_future_records(self):
-        historiques = [
-            SimpleNamespace(
-                pk=1,
-                numero_ligne='L01',
-                destination='Gare',
-                date=date(2026, 1, 1),
-                heure=time(8, 0),
-                nb_passagers=40,
-                capacite=50,
-            ),
-            SimpleNamespace(
-                pk=2,
-                numero_ligne='L01',
-                destination='Gare',
-                date=date(2026, 1, 1),
-                heure=time(9, 0),
-                nb_passagers=10,
-                capacite=50,
-            ),
-            SimpleNamespace(
-                pk=3,
-                numero_ligne='L01',
-                destination='Gare',
-                date=date(2026, 1, 2),
-                heure=time(8, 0),
-                nb_passagers=20,
-                capacite=50,
-            ),
-        ]
-
-        caracteristiques, _, _ = construire_caracteristiques(historiques)
-
-        self.assertEqual(caracteristiques[0]['moyenne_ligne'], 0)
-        self.assertEqual(caracteristiques[1]['moyenne_ligne'], 0)
-        self.assertEqual(caracteristiques[2]['moyenne_ligne'], 0.5)
-
-    def test_missing_model_and_missing_line_history_show_clear_messages(self):
-        transport = self.create_transport()
-        self.add_history(transport, numero_ligne='AUTRE')
-        params = {
-            'ligne': transport.numeroLigne,
-            'jour': Transport.JOUR_CIRCULATION_CHOICES[date.today().weekday()][0],
-        }
-
+    def test_missing_model_shows_clear_message_and_preserves_parameters(self):
+        params = {'jour': 'mardi', 'heure': '08:00', 'type_vehicule': 'Bus'}
         with patch('TransportApp.views.charger_modele_affluence', return_value=None):
             response = self.client.get(
                 reverse('Transport:prediction_affluence'),
@@ -689,51 +838,136 @@ class AffluencePredictionTests(TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Aucune donnée historique disponible')
+        self.assertContains(response, 'Le modèle de prédiction est introuvable.')
+        self.assertEqual(response.context['form']['jour'].value(), 'mardi')
+        self.assertEqual(response.context['form']['heure'].value(), '08:00')
+        self.assertEqual(response.context['form']['type_vehicule'].value(), 'Bus')
 
-        HistoriqueTrajet.objects.all().delete()
-        self.add_history(transport)
-        with patch('TransportApp.views.charger_modele_affluence', return_value=None):
-            response = self.client.get(
-                reverse('Transport:prediction_affluence'),
-                params,
-            )
-
-        self.assertContains(response, 'modèle de prédiction n’est pas encore entraîné')
-
-    def test_prediction_classifies_and_highlights_high_affluence(self):
-        jour = Transport.JOUR_CIRCULATION_CHOICES[date.today().weekday()][0]
-        transports = []
-        for index, heure in enumerate((time(7, 0), time(8, 0), time(9, 0), time(10, 0))):
-            transport = self.create_transport(
-                matricule_vehicule=f'{index + 1:03} TU 4567',
-                heure_depart=heure,
-                heure_arrivee=time(heure.hour + 1, 0),
-                jourdecirculation=jour,
-            )
-            self.add_history(transport)
-            transports.append(transport)
-
+    def test_prediction_uses_selected_day_hour_and_vehicle_for_one_result(self):
         pipeline = Mock()
-        pipeline.predict.return_value = [0.49, 0.50, 0.80, 0.81]
+        pipeline.classes_ = ['Faible', 'Forte', 'Moyenne']
+        pipeline.predict.return_value = ['Forte']
+        pipeline.predict_proba.return_value = [[0.10, 0.70, 0.20]]
         with patch(
             'TransportApp.views.charger_modele_affluence',
             return_value={'pipeline': pipeline},
         ):
             response = self.client.get(
                 reverse('Transport:prediction_affluence'),
-                {'ligne': 'L01', 'jour': jour},
+                {'jour': 'mardi', 'heure': '08:00', 'type_vehicule': 'Train'},
             )
 
         self.assertEqual(response.status_code, 200)
+        prediction = response.context['prediction']
+        self.assertEqual(prediction['niveau'], 'Forte')
+        self.assertEqual(prediction['confiance'], 0.7)
+        self.assertEqual(prediction['confiance_pourcentage'], 70)
+        self.assertEqual(prediction['libelle_jour'], 'Mardi')
+        self.assertEqual(response.context['form']['jour'].value(), 'mardi')
+        self.assertEqual(response.context['form']['heure'].value(), '08:00')
+        self.assertEqual(response.context['form']['type_vehicule'].value(), 'Train')
+        for field_name, value in (
+            ('jour', 'mardi'),
+            ('heure', '08:00'),
+            ('type_vehicule', 'Train'),
+        ):
+            option = re.search(
+                rf'<option\b(?=[^>]*value="{re.escape(value)}")[^>]*>',
+                str(response.context['form'][field_name]),
+            ).group()
+            self.assertIn('selected', option)
+        for field_name in ('jour', 'heure', 'type_vehicule'):
+            option = re.search(
+                r'<option\b[^>]*value=""[^>]*>',
+                str(response.context['form'][field_name]),
+            ).group()
+            self.assertNotIn('selected', option)
+        dataframe = pipeline.predict.call_args.args[0]
         self.assertEqual(
-            [prediction['niveau'] for prediction in response.context['predictions']],
-            ['Faible', 'Moyenne', 'Moyenne', 'Forte'],
+            list(dataframe.columns),
+            ['day_of_week', 'hour', 'road_type'],
         )
-        self.assertTrue(response.context['predictions'][-1]['forte_affluence'])
-        self.assertContains(response, 'class="forte-affluence"')
-        self.assertContains(response, 'données historiques simulées')
-        self.assertEqual(len(pipeline.predict.call_args.args[0]), len(transports))
+        self.assertEqual(list(dataframe['day_of_week']), ['Tuesday'])
+        self.assertEqual(list(dataframe['hour']), [8])
+        self.assertEqual(list(dataframe['road_type']), ['RAYLI'])
+        self.assertContains(response, 'Confiance du modèle')
+        self.assertContains(
+            response,
+            '<th>Jour</th><th>Heure</th><th>Type de véhicule</th><th>Niveau</th><th>Confiance du modèle</th>',
+            html=True,
+        )
+        self.assertContains(response, 'class="prediction-table"')
+        self.assertContains(
+            response,
+            '<td>Mardi</td><td>08:00</td><td>Train</td><td><span class="badge affluence-forte">Forte</span></td><td><strong>70.0 %</strong></td>',
+            html=True,
+        )
+        self.assertContains(response, '<strong>70.0 %</strong>', html=True)
+        self.assertNotContains(response, 'taux de remplissage')
+
+    def test_prediction_requires_three_valid_choices_and_refresh_is_blank(self):
+        response = self.client.get(reverse('Transport:prediction_affluence'))
+        self.assertEqual(response.status_code, 200)
+        for field_name in ('jour', 'heure', 'type_vehicule'):
+            self.assertEqual(response.context['form'][field_name].value(), '')
+            self.assertTrue(response.context['form'].fields[field_name].required)
+            option = re.search(
+                r'<option\b[^>]*value=""[^>]*>',
+                str(response.context['form'][field_name]),
+            ).group()
+            self.assertIn('disabled', option)
+            self.assertIn('hidden', option)
+            self.assertIn('selected', option)
+        self.assertContains(
+            response,
+            '<span class="prediction-label">Heure de départ <em>*</em></span>',
+        )
+        self.assertContains(response, 'Choisissez un jour, une heure de départ')
+        heures = [
+            value
+            for value, _ in response.context['form'].fields['heure'].choices
+            if value
+        ]
+        self.assertEqual(
+            heures,
+            [f'{heure:02}:00' for heure in range(24)],
+        )
+        self.assertContains(
+            response,
+            f'href="{reverse("Transport:prediction_affluence")}">Actualiser</a>',
+        )
+
+        with patch(
+            'TransportApp.views.charger_modele_affluence',
+        ) as charger_modele:
+            response = self.client.get(
+                reverse('Transport:prediction_affluence'),
+                {'jour': 'lundi', 'heure': '24:00', 'type_vehicule': 'Bus'},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['form'].errors)
+        self.assertIsNone(response.context['prediction'])
+        charger_modele.assert_not_called()
+
+    def test_prediction_buttons_are_removed_from_list_and_detail(self):
+        transport = self.create_transport()
+        prediction_url = (
+            f'{reverse("Transport:prediction_affluence")}?transport={transport.pk}'
+        )
+
+        response = self.client.get(reverse('Transport:liste_transports'))
+        self.assertContains(response, 'Prédiction d’affluence')
+        self.assertNotContains(response, prediction_url)
+        response = self.client.get(
+            reverse('Transport:detail_transport', args=[transport.pk]),
+        )
+        self.assertNotContains(response, prediction_url)
+        self.assertNotContains(
+            response,
+            reverse('Transport:modifier_transport', args=[transport.pk]),
+        )
+        self.assertContains(response, reverse('Transport:liste_transports'))
 
     def test_prediction_page_requires_authentication(self):
         self.client.logout()
@@ -742,31 +976,3 @@ class AffluencePredictionTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn('/utilisateurs/?next=', response.url)
-
-    def test_history_generation_is_repeatable_and_model_training_is_chronological(self):
-        self.create_transport()
-
-        call_command('generer_historique')
-        first_history = list(
-            HistoriqueTrajet.objects.order_by('date').values_list(
-                'date',
-                'nb_passagers',
-            )
-        )
-        call_command('generer_historique')
-        second_history = list(
-            HistoriqueTrajet.objects.order_by('date').values_list(
-                'date',
-                'nb_passagers',
-            )
-        )
-        self.assertGreater(len(first_history), 150)
-        self.assertEqual(second_history, first_history)
-
-        from TransportApp.management.commands import entrainer_affluence
-
-        with tempfile.TemporaryDirectory() as dossier:
-            model_path = Path(dossier) / 'affluence_model.joblib'
-            with patch.object(entrainer_affluence, 'MODEL_PATH', model_path):
-                call_command('entrainer_affluence')
-            self.assertTrue(model_path.is_file())

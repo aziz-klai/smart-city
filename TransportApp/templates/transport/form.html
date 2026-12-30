@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ titre }}{% endblock %}
 {% block content %}
+<style>
+  .jours-circulation{display:grid;gap:10px}
+  .jours-checkboxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .jour-option{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:7px;cursor:pointer}
+  .jour-option input{accent-color:var(--blue)}
+  .jour-option.selected{background:var(--gray-l);color:var(--ink)}
+  .jour-option:focus-within{outline:2px solid var(--blue)}
+  .jour-option-all{width:max-content}
+  @media(max-width:640px){.jours-checkboxes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
 <div class="page-head">
   <div>
     <div class="crumbs"><a href="{% url 'Transport:liste_transports' %}">Transports</a> <svg class="i" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg> <span>{% if modifier %}Modifier{% else %}Créer{% endif %}</span></div>
@@ -11,13 +21,19 @@
   <div class="panel-head"><div><h2>Informations du transport</h2><p>Renseignez les détails de la ligne de transport.</p></div></div>
   <form method="post" novalidate style="padding:20px 22px">
     {% csrf_token %}
-    {% if form.non_field_errors %}<div class="alert error">{{ form.non_field_errors|striptags }}</div>{% endif %}
     <div class="form-grid">
       {% for field in form %}
       {% if field.name == 'jourdecirculation' %}
       <div class="f">
         <span>{{ field.label }} <em>*</em></span>
-        {{ field }}
+        <div class="jours-circulation" data-jours>
+          <label class="jour-option jour-option-all"><input type="checkbox" data-jours-all> Tous les jours</label>
+          <div class="jours-checkboxes">
+            {% for choice in field %}
+            <label class="jour-option">{{ choice.tag }} {{ choice.choice_label }}</label>
+            {% endfor %}
+          </div>
+        </div>
         {% if field.errors %}<span class="help" style="color:var(--red)">{{ field.errors|striptags }}</span>{% endif %}
       </div>
       {% else %}
@@ -35,4 +51,29 @@
     </div>
   </form>
 </div>
+{% endblock %}
+{% block extra_js %}
+<script>
+  document.querySelectorAll('[data-jours]').forEach(function (selecteur) {
+    var cases = Array.from(selecteur.querySelectorAll('.jours-checkboxes input[type="checkbox"]'));
+    var tous = selecteur.querySelector('[data-jours-all]');
+
+    function actualiser() {
+      var choisis = cases.filter(function (caseJour) { return caseJour.checked; });
+      tous.checked = cases.length > 0 && choisis.length === cases.length;
+      tous.parentElement.classList.toggle('selected', tous.checked);
+      cases.forEach(function (caseJour) {
+        caseJour.parentElement.classList.toggle('selected', caseJour.checked);
+      });
+    }
+    tous.addEventListener('change', function () {
+      cases.forEach(function (caseJour) { caseJour.checked = tous.checked; });
+      actualiser();
+    });
+    cases.forEach(function (caseJour) {
+      caseJour.addEventListener('change', actualiser);
+    });
+    actualiser();
+  });
+</script>
 {% endblock %}

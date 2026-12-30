@@ -1,19 +1,22 @@
 import csv
-from datetime import datetime, timedelta
+from datetime import datetime, time
 from io import BytesIO
 from xml.sax.saxutils import escape
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Case, Count, IntegerField, Q, Sum, Value, When
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
-from django.utils import timezone
 
-from .affluence import caracteristiques_prediction, charger_modele_affluence
-from .forms import TransportForm
-from .models import HistoriqueTrajet, Transport
+from .affluence import (
+    ErreurModeleAffluence,
+    charger_modele_affluence,
+    predire_affluence,
+)
+from .forms import PredictionAffluenceForm, TransportForm
+from .models import Transport
 
 
 # ---------- Détection des champs du modèle ----------
@@ -58,6 +61,19 @@ def _transports_filtres(request):
         transports = transports.filter(jourdecirculation__icontains=jour)
     if request.GET.get('tri') == 'heure' and CHAMP_HEURE_DEPART:
         return transports.order_by(CHAMP_HEURE_DEPART, 'numeroLigne')
+    if q:
+        transports = transports.annotate(
+            pertinence=Case(
+                When(numeroLigne__icontains=q, then=Value(0)),
+                When(
+                    Q(depart__icontains=q) | Q(destination__icontains=q),
+                    then=Value(1),
+                ),
+                default=Value(2),
+                output_field=IntegerField(),
+            ),
+        )
+        return transports.order_by('pertinence', 'numeroLigne')
     return transports.order_by('numeroLigne')
 
 
@@ -72,10 +88,76 @@ def _choix(champ):
     return [(v, v) for v in valeurs if v]
 
 
+def _statistiques_transports(transports):
+    total = transports.count()
+    capacite_totale = transports.aggregate(total=Sum('capacite'))['total'] or 0
+    repartition_etats = list(
+        transports.values('etat').annotate(nombre=Count('pk')).order_by('etat')
+    )
+    repartition_types = list(
+        transports.values('type_vehicule')
+        .annotate(nombre=Count('pk'))
+        .order_by('type_vehicule')
+    )
+
+    def preparer_donut(groupes, champ, choix):
+        libelles = dict(choix)
+        couleurs = ('#2563eb', '#16a34a', '#f59e0b', '#8b5cf6', '#ef4444', '#0891b2')
+        decalage = 0
+        resultat = []
+        for index, groupe in enumerate(groupes):
+            pourcentage = groupe['nombre'] / total * 100 if total else 0
+            resultat.append({
+                'libelle': libelles.get(groupe[champ]) or groupe[champ] or 'Non renseigné',
+                'nombre': groupe['nombre'],
+                'pourcentage': pourcentage,
+                'decalage': decalage,
+                'couleur': couleurs[index % len(couleurs)],
+            })
+            decalage += pourcentage
+        return resultat
+
+    comptage_jours = {}
+    for jours in transports.values_list('jourdecirculation', flat=True):
+        for jour in set((jours or '').split(',')):
+            if jour:
+                comptage_jours[jour] = comptage_jours.get(jour, 0) + 1
+    ordre_jours = dict(
+        (jour, index) for index, (jour, _) in enumerate(Transport.JOUR_CIRCULATION_CHOICES)
+    )
+    libelles_jours = dict(Transport.JOUR_CIRCULATION_CHOICES)
+    maximum_jour = max(comptage_jours.values(), default=0)
+    jours = [
+        {
+            'libelle': libelles_jours.get(jour, jour),
+            'nombre': nombre,
+            'pourcentage': nombre / maximum_jour * 100 if maximum_jour else 0,
+        }
+        for jour, nombre in sorted(
+            comptage_jours.items(),
+            key=lambda element: ordre_jours.get(element[0], len(ordre_jours)),
+        )
+    ]
+    return {
+        'total': total,
+        'disponibles': transports.filter(etat='disponible').count(),
+        'maintenance': transports.filter(etat='maintenance').count(),
+        'capacite_totale': capacite_totale,
+        'etats': preparer_donut(
+            repartition_etats, 'etat', Transport.ETAT_CHOICES,
+        ),
+        'types': preparer_donut(
+            repartition_types, 'type_vehicule', Transport.TYPE_VEHICULE_CHOICES,
+        ),
+        'jours': jours,
+    }
+
+
 # ---------- Liste avec pagination (US 5.8) ----------
 @login_required
 def liste_transports(request):
     transports_filtres = _transports_filtres(request)
+    statistiques_liste = _statistiques_transports(transports_filtres)
     page = Paginator(transports_filtres, 10).get_page(request.GET.get('page'))
     parametres = request.GET.copy()
     parametres.pop('page', None)
@@ -92,6 +174,11 @@ def liste_transports(request):
         'types': _choix(CHAMP_TYPE),
         'jours': Transport.JOUR_CIRCULATION_CHOICES,
         'querystring': parametres.urlencode(),
+        'statistiques': statistiques_liste,
+        'charts_donut': [
+            ('Répartition par état', statistiques_liste['etats']),
+            ('Répartition par type de véhicule', statistiques_liste['types']),
+        ],
     }
     return render(request, 'transport/liste.html', contexte)
 
@@ -253,143 +340,32 @@ def export_pdf(request):
 
 
 @login_required
-def statistiques(request):
-    transports = _transports_filtres(request)
-
-    def repartition(champ):
-        choix = dict(Transport._meta.get_field(champ).flatchoices)
-        groupes = transports.values(champ).annotate(nombre=Count('pk')).order_by(champ)
-        return [
-            {
-                'libelle': choix.get(groupe[champ]) or groupe[champ] or 'Non renseigné',
-                'nombre': groupe['nombre'],
-            }
-            for groupe in groupes
-        ]
-
-    capacite = transports.aggregate(total=Sum('capacite'), moyenne=Avg('capacite'))
-    repartition_jours = {}
-    for jours in transports.values_list(CHAMP_JOUR, flat=True):
-        for jour in set((jours or '').split(',')):
-            if jour:
-                repartition_jours[jour] = repartition_jours.get(jour, 0) + 1
-    libelles_jours = dict(Transport.JOUR_CIRCULATION_CHOICES)
-    repartition_lignes = [
-        {
-            'libelle': groupe['numeroLigne'],
-            'nombre': groupe['nombre'],
-        }
-        for groupe in transports.values('numeroLigne')
-        .annotate(nombre=Count('pk'))
-        .order_by('numeroLigne')
-    ]
-    return render(request, 'transport/statistiques.html', {
-        'total': transports.count(),
-        'capacite_totale': capacite['total'] or 0,
-        'capacite_moyenne': capacite['moyenne'] or 0,
-        'etats': repartition(CHAMP_ETAT),
-        'types': repartition(CHAMP_TYPE),
-        'jours': [
-            {
-                'libelle': libelles_jours.get(jour, jour),
-                'nombre': nombre,
-            }
-            for jour, nombre in sorted(repartition_jours.items())
-        ],
-        'lignes': repartition_lignes,
-    })
-
-
-@login_required
 def prediction_affluence(request):
-    jours = Transport.JOUR_CIRCULATION_CHOICES
-    index_jours = {jour: index for index, (jour, _) in enumerate(jours)}
-    lignes = list(
-        Transport.objects.exclude(etat='hors_service')
-        .values_list('numeroLigne', flat=True)
-        .distinct()
-        .order_by('numeroLigne')
-    )
-    ligne_selectionnee = request.GET.get('ligne', '').strip()
-    jour_selectionne = request.GET.get('jour', '').strip()
+    form = PredictionAffluenceForm(request.GET if request.GET else None)
     erreur = ''
-    predictions = []
+    prediction = None
 
-    if ligne_selectionnee or jour_selectionne:
-        if not ligne_selectionnee or not jour_selectionne:
-            erreur = 'Sélectionnez une ligne et un jour pour afficher la prédiction.'
-        elif ligne_selectionnee.casefold() not in {ligne.casefold() for ligne in lignes}:
-            erreur = 'La ligne sélectionnée est inconnue ou hors service.'
-        elif jour_selectionne not in index_jours:
-            erreur = 'Le jour sélectionné est invalide.'
-        elif not HistoriqueTrajet.objects.filter(
-            numero_ligne__iexact=ligne_selectionnee,
-        ).exists():
-            erreur = 'Aucune donnée historique disponible pour cette ligne.'
-        else:
+    if form.is_bound and form.is_valid():
+        try:
             modele = charger_modele_affluence()
             if modele is None:
-                erreur = (
-                    'Le modèle de prédiction n’est pas encore entraîné. '
-                    'Exécutez la commande « entrainer_affluence ».'
-                )
+                erreur = 'Le modèle de prédiction est introuvable.'
             else:
-                aujourd_hui = timezone.localdate()
-                jours_avant_depart = (
-                    index_jours[jour_selectionne] - aujourd_hui.weekday()
-                ) % 7
-                date_prediction = aujourd_hui + timedelta(days=jours_avant_depart)
-                historiques = list(
-                    HistoriqueTrajet.objects.filter(date__lt=date_prediction)
-                    .order_by('date', 'heure', 'pk')
+                transport = Transport(
+                    jourdecirculation=form.cleaned_data['jour'],
+                    heure_depart=time.fromisoformat(form.cleaned_data['heure']),
+                    type_vehicule=form.cleaned_data['type_vehicule'],
                 )
-                departs = [
-                    transport
-                    for transport in Transport.objects.filter(
-                        numeroLigne__iexact=ligne_selectionnee,
-                    ).exclude(etat='hors_service').exclude(heure_depart__isnull=True)
-                    .order_by('heure_depart', 'pk')
-                    if jour_selectionne in transport.liste_jours
-                ]
-                if not departs:
-                    erreur = 'Aucun départ n’est programmé pour cette ligne et ce jour.'
-                else:
-                    caracteristiques = [
-                        caracteristiques_prediction(
-                            historiques,
-                            transport.numeroLigne,
-                            transport.destination,
-                            date_prediction,
-                            transport.heure_depart,
-                        )
-                        for transport in departs
-                    ]
-                    taux_previsionnes = modele['pipeline'].predict(caracteristiques)
-                    for transport, taux in zip(departs, taux_previsionnes):
-                        taux = min(1.0, max(0.0, float(taux)))
-                        if taux < 0.5:
-                            niveau = 'Faible'
-                            classe = 'faible'
-                        elif taux <= 0.8:
-                            niveau = 'Moyenne'
-                            classe = 'moyenne'
-                        else:
-                            niveau = 'Forte'
-                            classe = 'forte'
-                        predictions.append({
-                            'transport': transport,
-                            'taux': taux,
-                            'pourcentage': taux * 100,
-                            'niveau': niveau,
-                            'classe': classe,
-                            'forte_affluence': taux > 0.8,
-                        })
+                prediction = predire_affluence(modele, transport)[0]
+                prediction['heure'] = form.cleaned_data['heure']
+                prediction['type_vehicule'] = dict(
+                    Transport.TYPE_VEHICULE_CHOICES,
+                )[form.cleaned_data['type_vehicule']]
+        except ErreurModeleAffluence as erreur_modele:
+            erreur = str(erreur_modele)
 
     return render(request, 'transport/prediction_affluence.html', {
-        'lignes': lignes,
-        'jours': jours,
-        'ligne_selectionnee': ligne_selectionnee,
-        'jour_selectionne': jour_selectionne,
+        'form': form,
         'erreur': erreur,
-        'predictions': predictions,
+        'prediction': prediction,
     })
