@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#f3f6fa;padding:24px 12px">
+<div style="max-width:460px;margin:auto;padding:28px;background:white;border-radius:16px;border-top:5px solid #0d9488;color:#0b1b2e;font:16px/1.6 Arial,sans-serif">
+<p>Bonjour {{ prenom }},</p>
+{% if code %}
+<p>Utilisez ce code pour réinitialiser votre mot de passe.</p>
+<div style="background:#e6faf7;border-radius:12px;text-align:center;padding:16px 0;color:#0f766e"><strong style="font-size:32px;letter-spacing:5px">{{ code }}</strong></div>
+<p>Valable pendant 5 minutes.</p>
+{% else %}
+<p>Votre mot de passe a été modifié le {{ date }} à {{ heure }}.</p>
+<p>Si vous n'êtes pas à l'origine de cette modification,<br>contactez immédiatement votre administrateur.</p>
+{% endif %}
+<p style="color:#0f766e">L'équipe Smart City.</p>
+</div></body></html>

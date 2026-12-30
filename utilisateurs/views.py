@@ -1,19 +1,27 @@
 import csv
+import logging
 from functools import wraps
 from io import BytesIO
 from xml.sax.saxutils import escape
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.core.exceptions import PermissionDenied
+from django.utils.functional import SimpleLazyObject
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
-from django.http import HttpResponse, HttpResponseNotAllowed
+from django.db.models import Count, Q
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+from uuid import uuid4
+from .context_processors import alertes_non_lues
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -36,7 +44,18 @@ from .forms import (
     ModificationUtilisateurForm,
     InformationsUtilisateurForm,
 )
-from .models import Utilisateur
+from .models import AlerteConnexion, JournalConnexion, Utilisateur
+from .services.recuperation import apres_changement
+from .services.ia import ModeleIAIndisponible
+from .services.ia.calendrier import TUNIS
+from .services.ia.demo import (
+    charger_evenements_demo,
+    simuler_connexion_inhabituelle as executer_simulation,
+)
+from django.http import JsonResponse
+from .services.ia.dashboard import incidents, securite_demo
+from .services.ia.security import bilan, nom_profil
+from .services.ia.storage import charger_modele
 
 
 AGE_GROUPS = (
@@ -57,6 +76,8 @@ EXPORT_HEADERS = (
     'Statut',
     'Créé le',
 )
+
+logger = logging.getLogger(__name__)
 
 
 def administrateur_requis(view):
@@ -560,7 +581,9 @@ def mot_de_passe(request):
         return HttpResponseNotAllowed(['POST'])
     form = PasswordChangeForm(request.user, request.POST)
     if form.is_valid():
-        user = form.save()
+        with transaction.atomic():
+            user = form.save()
+            apres_changement(user)
         update_session_auth_hash(request, user)
         messages.success(request, 'Votre mot de passe a été modifié.')
     else:
@@ -595,3 +618,260 @@ def desactiver_mon_compte(request):
         utilisateur.save(update_fields=['is_active'])
     logout(request)
     return redirect('utilisateurs:connexion')
+
+
+def _evenements_reels():
+    return [
+        {
+            'analyse': entree.score_anomalie is not None,
+            'date_heure': entree.date_heure,
+            'succes': entree.succes,
+            'navigateur': entree.navigateur,
+            'ip_pseudonym': entree.adresse_ip_pseudonymisee,
+            'echecs_recents': entree.echecs_recents,
+            'profil_id': str(entree.utilisateur_id or f'inconnu-{entree.pk}'),
+        }
+        for entree in JournalConnexion.objects.only(
+            'utilisateur_id', 'date_heure', 'succes', 'score_anomalie',
+            'navigateur', 'adresse_ip_pseudonymisee', 'echecs_recents',
+        ).order_by('date_heure', 'pk').iterator()
+    ]
+
+
+def _ligne_alerte_reelle(alerte):
+    utilisateur = alerte.utilisateur
+    return {
+        'profil_id': str(alerte.connexion.utilisateur_id or f'inconnu-{alerte.connexion_id}'),
+        'date_heure': alerte.connexion.date_heure,
+        'identifiant': (f'{utilisateur.prenom} {utilisateur.nom}'.strip() or utilisateur.email) if utilisateur else 'Utilisateur inconnu',
+        'statut': alerte.get_statut_display(),
+        'succes': alerte.connexion.succes,
+        'navigateur': alerte.connexion.navigateur,
+        'ip': alerte.connexion.adresse_ip_pseudonymisee,
+        'echecs': alerte.connexion.echecs_recents,
+        'indices': alerte.indices,
+        'niveau_risque': alerte.niveau_risque,
+        'url': 'utilisateurs:detail_alerte',
+        'pk': alerte.pk,
+        'source_modele': alerte.connexion.source_modele,
+    }
+
+
+@administrateur_requis
+@timezone.override(TUNIS)
+def activite_securite_ia(request):
+    source = request.GET.get('source') or (request.session.get('ia_source', 'reel') if settings.AI_DEMO_MODE else 'reel')
+    periode = request.GET.get('periode', 'tout')
+    if source not in ('demo', 'reel') or periode not in ('tout', '1', '7', '30'):
+        return HttpResponseBadRequest('Filtre invalide.')
+    demo = source == 'demo'
+    if demo and not settings.AI_DEMO_MODE:
+        raise Http404
+    if request.session.get('ia_source') != source:
+        request.session['ia_source'] = source
+    maintenant = timezone.now().astimezone(TUNIS)
+    evenements, groupes, dates, profils = [], [], [], []
+    indisponible = False
+    if demo:
+        try:
+            evenements = charger_evenements_demo()
+            cache = securite_demo(charger_modele('anomalie', 'demo'), evenements)
+            groupes, dates = cache['groupes'], cache['dates']
+            profils = [(p, nom_profil(p)) for p in cache['profils_demo']]
+        except (FileNotFoundError, ModeleIAIndisponible):
+            indisponible = True
+    else:
+        evenements = _evenements_reels()
+        dates = [e['date_heure'] for e in evenements if e['analyse']]
+        alertes = AlerteConnexion.objects.select_related('connexion', 'utilisateur').filter(
+            connexion__date_heure__lte=maintenant
+        ).defer('utilisateur__password')
+        lignes = [_ligne_alerte_reelle(a) for a in alertes]
+        if lignes:
+            groupes = incidents(evenements, lignes, False)
+
+    contexte = bilan(dates, groupes, maintenant, periode, demo,
+                     request.session.get('ia_essais', []) if demo else [])
+    contexte.update(
+        mode_demo=demo, source=source, mode_demo_actif=settings.AI_DEMO_MODE,
+        periode=periode, profils_demo=profils, indisponible=indisponible,
+        page=Paginator(contexte.pop('groupes'), 5).get_page(request.GET.get('page')),
+    )
+    def total_jour(succes):
+        return sum(e['succes'] == succes and e['date_heure'].astimezone(TUNIS).date() == maintenant.date()
+                   for e in evenements)
+    contexte['connexions_reussies'] = SimpleLazyObject(lambda: total_jour(True))
+    contexte['tentatives_echouees'] = SimpleLazyObject(lambda: total_jour(False))
+    return render(request, 'utilisateurs/activite_securite_ia.html', contexte)
+
+
+@administrateur_requis
+@timezone.override(TUNIS)
+def alertes_connexion(request):
+    alertes = AlerteConnexion.objects.select_related(
+        'connexion',
+        'utilisateur',
+        'traitee_par',
+    ).order_by('-creee_le')
+    return render(request, 'utilisateurs/alertes.html', {'alertes': alertes})
+
+
+@administrateur_requis
+@timezone.override(TUNIS)
+def detail_alerte(request, pk):
+    alerte = get_object_or_404(
+        AlerteConnexion.objects.select_related('connexion', 'utilisateur', 'traitee_par'),
+        pk=pk,
+    )
+    if not alerte.lue:
+        alerte.lue = True
+        alerte.save(update_fields=('lue',))
+    return render(request, 'utilisateurs/detail_alerte.html', {'alerte': alerte})
+
+
+@administrateur_requis
+def traiter_alerte(request, pk):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    alerte = get_object_or_404(AlerteConnexion, pk=pk)
+    statut = request.POST.get('statut')
+    if statut not in (
+        AlerteConnexion.Statut.CONFIRMEE,
+        AlerteConnexion.Statut.FAUSSE_ALERTE,
+        AlerteConnexion.Statut.TRAITEE,
+    ):
+        return HttpResponseBadRequest('Statut de traitement invalide.')
+    modifie = AlerteConnexion.objects.filter(pk=pk, statut=AlerteConnexion.Statut.A_TRAITER).update(
+        statut=statut, lue=True, traitee_le=timezone.now(), traitee_par=request.user)
+    if not modifie:
+        return JsonResponse({'erreur': 'Alerte déjà traitée.'}, status=409)
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'message': AlerteConnexion.Statut(statut).label})
+    messages.success(request, 'Le statut de l’alerte a été mis à jour.')
+    return redirect('utilisateurs:detail_alerte', pk=alerte.pk)
+
+
+@administrateur_requis
+@timezone.override(TUNIS)
+def simuler_connexion_inhabituelle(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not settings.AI_DEMO_MODE:
+        raise Http404('Le mode démonstration est désactivé.')
+    scenario = request.POST.get('scenario')
+    profil = request.POST.get('profil_id')
+    try:
+        if scenario == 'inhabituelle' and _notification_demo(request):
+            return JsonResponse({'erreur': 'Traitez la notification en attente dans la cloche Démo.'}, status=409)
+        resultat = executer_simulation(profil, scenario) if scenario else executer_simulation(profil)
+    except (FileNotFoundError, ModeleIAIndisponible, ValueError):
+        logger.exception('Échec de la simulation de connexion.')
+        if scenario:
+            return JsonResponse({'erreur': 'Test indisponible pour ce profil.'}, status=400)
+        messages.error(request, 'Test indisponible.')
+    else:
+        verdict = 'Connexion inhabituelle détectée' if resultat['anomalie'] else 'Aucune anomalie retenue'
+        if scenario:
+            notification = None
+            instant = resultat['date_heure'].astimezone(TUNIS)
+            inhabituel = scenario == 'inhabituelle'
+            essai = {
+                'profil': profil, 'nom': nom_profil(profil), 'instant': instant.isoformat(),
+                'date': instant.strftime('%d/%m/%Y à %H h %M'),
+                'execution': timezone.now().astimezone(TUNIS).strftime('%d/%m/%Y à %H h %M'),
+                'succes': not inhabituel, 'echecs': 3 if inhabituel else 0,
+                'nav_etat': 'Inconnu' if inhabituel else 'Connu',
+                'ip_etat': 'Inconnu' if inhabituel else 'Connu',
+                'habitude': resultat.get('habitude'),
+                'niveau': resultat['niveau_risque'] if resultat['anomalie'] else 'faible',
+                'indices': resultat['indices'],
+            }
+            if resultat['anomalie'] and _notification_demo(request):
+                return JsonResponse({'erreur': 'Traitez d’abord la notification en attente.'}, status=409)
+            if resultat['anomalie']:
+                notification = dict(essai, id=uuid4().hex, statut='À traiter', lue=False)
+                request.session['ia_demo'] = notification
+            request.session['ia_essais'] = [*request.session.get('ia_essais', []), notification or essai]
+            return JsonResponse({
+                'notification': notification, 'en_attente': _notification_demo(request), 'execution': essai['execution'], 'date': essai['date'],
+                'verdict': verdict,
+                'heure': timezone.localtime(resultat['date_heure']).strftime('%H h %M'),
+                'niveau': resultat['niveau_risque'] if resultat['anomalie'] else 'faible',
+                'indices': ' '.join(resultat['indices']) or 'Aucun écart significatif avec les habitudes du profil.',
+                'prediction': resultat['prediction_modele'],
+            })
+        messages.info(request, verdict)
+    return redirect(f"{reverse('utilisateurs:ia_dashboard')}?source=demo")
+
+
+def _notification_demo(request):
+    alerte = request.session.get('ia_demo') if settings.AI_DEMO_MODE else None
+    return alerte if alerte and alerte.get('statut') == 'À traiter' else None
+
+
+@administrateur_requis
+@never_cache
+@require_GET
+def compteur_ia(request):
+    if request.GET.get('source') == 'demo':
+        return JsonResponse({'demo': _notification_demo(request)})
+    return JsonResponse(alertes_non_lues(request))
+
+
+@administrateur_requis
+@never_cache
+@require_POST
+def alerte_demo(request):
+    if settings.AI_DEMO_MODE and request.POST.get('action') == 'reinitialiser':
+        for cle in ('ia_demo', 'ia_essais', 'ia_derniere_decision'):
+            request.session.pop(cle, None)
+        return JsonResponse({'demo': None, 'message': 'Démonstration réinitialisée.'})
+    alerte = _notification_demo(request)
+    if not alerte or request.POST.get('id') != alerte['id']:
+        raise Http404
+    action = request.POST.get('action')
+    if action == 'reset':
+        request.session['ia_essais'] = [e for e in request.session.get('ia_essais', []) if e.get('id') != alerte['id']]
+        del request.session['ia_demo']
+        return JsonResponse({'demo': None})
+    decisions = {'confirmee': 'Anomalie confirmée', 'fausse_alerte': 'Fausse alerte'}
+    if action in decisions and alerte['statut'] == 'À traiter':
+        request.session['ia_derniere_decision'] = dict(alerte, statut=decisions[action], lue=True)
+        request.session['ia_essais'] = [
+            request.session['ia_derniere_decision'] if e.get('id') == alerte['id'] else e
+            for e in request.session.get('ia_essais', [])
+        ]
+        del request.session['ia_demo']
+        return JsonResponse({'demo': None, 'message': decisions[action]})
+    elif action != 'lire':
+        return JsonResponse({'erreur': 'Action indisponible'}, status=400)
+    alerte['lue'] = True
+    request.session['ia_demo'] = alerte
+    return JsonResponse({'demo': alerte})
+
+
+@administrateur_requis
+@never_cache
+@require_GET
+def etat_ia(request):
+    demo = request.GET.get('source') == 'demo'
+    if demo and not settings.AI_DEMO_MODE:
+        raise Http404
+
+    def modele(source):
+        try:
+            return charger_modele('anomalie', source)
+        except ModeleIAIndisponible:
+            return None
+
+    reel = modele('reel')
+    initial = modele('demo') if demo or not reel else None
+    actif = initial if demo else reel or initial
+    stats = JournalConnexion.objects.aggregate(total=Count('pk'), analyses=Count('score_anomalie'))
+    return JsonResponse({
+        **stats, 'manque_tentatives': max(0, 30 - stats['total']),
+        'source': ('réelle' if actif is reel else 'synthétique') if actif else 'indisponible',
+        'secours': not reel and bool(initial),
+        'entrainement': actif.get('nombre_entrainement', getattr(actif.get('modele'), '_n_samples', None)) if actif else None,
+        'metriques': actif.get('metriques') if actif else None,
+    })

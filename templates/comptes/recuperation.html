@@ -1,0 +1,66 @@
+{% load static %}
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ titre }} · Smart City</title>
+<link rel="icon" href="{% static 'img/logo.svg' %}">
+<link rel="stylesheet" href="{% static 'css/style.css' %}">
+<link rel="stylesheet" href="{% static 'css/recuperation.css' %}">
+<script defer src="{% static 'js/recuperation.js' %}"></script>
+</head>
+<body class="recovery"><main>
+<header><img src="{% static 'img/logo.svg' %}" width="42" height="42" alt="">Smart City</header>
+<section class="auth-box">
+<ol aria-label="Progression">
+  <li {% if etape == 1 %}aria-current="step"{% endif %}>Adresse email</li>
+  <li {% if etape == 2 %}aria-current="step"{% endif %}>Vérification</li>
+  <li {% if etape == 3 %}aria-current="step"{% endif %}>Nouveau mot de passe</li>
+</ol>
+<h1>{{ titre }}</h1>
+{% if erreur %}<div class="alert error" role="alert">{{ erreur }}</div>{% endif %}
+{% if etape == 1 %}
+<p>Saisissez votre adresse email pour recevoir un code à six chiffres.</p>
+<form method="post">{% csrf_token %}
+  <label class="f">Adresse email
+    <input class="input" type="email" name="email" autocomplete="email" maxlength="254" placeholder="prenom.nom@smartcity.tn" value="{{ email }}" required autofocus>
+  </label>
+  <button class="btn primary lg block">Envoyer le code</button>
+</form>
+<a class="link" href="{% url 'utilisateurs:connexion' %}">Retour à la connexion</a>
+{% elif etape == 2 %}
+<p>Si un compte actif correspond à cette adresse email, vous recevrez un code de vérification.</p>
+<form method="post">{% csrf_token %}
+  <div class="digits">
+    {% for i in "123456" %}
+    <input class="input" name="chiffre" type="text" inputmode="numeric" pattern="[0-9]" maxlength="1" aria-label="Chiffre {{ i }} sur 6" required {% if forloop.first %}autocomplete="one-time-code" autofocus{% else %}autocomplete="off"{% endif %}>
+    {% endfor %}
+  </div>
+  <output id="temps" role="timer" data-now="{{ maintenant }}" data-end="{{ fin }}" data-resend="{{ renvoi }}">Code valable 5 minutes</output>
+  <button class="btn primary lg block">Vérifier le code</button>
+</form>
+<form method="post" action="{% url 'utilisateurs:renvoyer_otp' %}">{% csrf_token %}
+  <button class="link" id="renvoi">Renvoyer le code</button>
+</form>
+<a class="link" href="{% url 'utilisateurs:oubli' %}">Modifier mon adresse email</a>
+{% else %}
+<p>Choisissez un mot de passe unique d’au moins 8 caractères.</p>
+<form method="post">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    <div>
+      <label class="f" for="{{ field.id_for_label }}">{% if forloop.first %}Nouveau mot de passe{% else %}Confirmation du mot de passe{% endif %}</label>
+      <div class="secret">{{ field }}
+        <button type="button" aria-label="Afficher le mot de passe" aria-controls="{{ field.id_for_label }}" aria-pressed="false">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>
+        </button>
+      </div>
+      {{ field.errors }}
+    </div>
+    {% if forloop.first %}
+      <div id="force" hidden><meter min="0" max="4" low="2" high="3" optimum="4" aria-label="Robustesse"></meter> <span aria-live="polite"></span></div>
+    {% endif %}
+  {% endfor %}
+  <button class="btn primary lg block">Réinitialiser mon mot de passe</button>
+</form>
+{% endif %}
+</section></main></body></html>

@@ -1,0 +1,31 @@
+.recovery {
+  min-height:100vh; min-height:100svh; display:grid; place-items:center;
+  padding:28px 14px; background:linear-gradient(165deg,var(--side) 0 42%,var(--bg) 42%);
+}
+.recovery main {width:min(100%,490px); min-width:0}
+.recovery header {display:flex; align-items:center; justify-content:center; gap:12px; color:white; font-size:23px; font-weight:750; margin-bottom:24px}
+.recovery .auth-box {max-width:none; padding:clamp(20px,5vw,40px); background:white; border-radius:22px; box-shadow:0 18px 50px #0b1b2e21}
+.recovery ol {display:grid; grid-template-columns:1fr 1fr 1.25fr; gap:6px; list-style:none; margin-bottom:30px}
+.recovery ol li {font-size:12px; line-height:1.35; color:var(--primary-d); border-top:4px solid var(--primary); padding-top:9px}
+.recovery [aria-current] {font-weight:750}
+.recovery [aria-current] ~ li {color:#53657a; border-color:var(--line)}
+.recovery .errorlist li {padding-top:6px; color:#b91c1c; list-style:none}
+.recovery .input,.secret input {width:100%; min-width:0; height:48px; border:1px solid #b8c7d6; border-radius:10px; padding:0 12px; font:inherit; font-size:16px}
+.recovery :focus-visible {outline:3px solid var(--primary); outline-offset:2px}
+.recovery .primary {background:var(--primary-d); min-height:46px; white-space:normal}
+.recovery .link {display:block; text-align:center; margin-top:20px}
+.recovery button.link,.secret button {background:none; border:none; cursor:pointer}
+.recovery button:disabled {color:#53657a; cursor:default}
+.digits {display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(4px,1.6vw,10px)}
+.digits .input {height:clamp(44px,12vw,60px); text-align:center; padding:0; font-size:24px; font-weight:700; color:var(--side)}
+#temps {text-align:center; font-variant-numeric:tabular-nums; color:var(--primary-d)}
+.secret {position:relative; margin-top:6px}
+.secret input {padding-right:48px}
+.secret button {position:absolute; right:0; top:0; height:100%; width:46px; color:var(--ink-2)}
+.secret [aria-pressed=false] .slash {display:none}
+#force {font-size:13px; color:var(--ink-2)}
+#force meter {width:55%; margin-right:8px}
+@media (prefers-reduced-motion:no-preference) {
+  .recovery .auth-box {animation:apparition .18s ease-out}
+  @keyframes apparition {from {opacity:.6; transform:translateY(5px)}}
+}

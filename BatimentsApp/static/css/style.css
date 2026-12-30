@@ -104,7 +104,9 @@ h1,h2,h3{letter-spacing:-.01em}
 .panel-head h2{font-size:15.5px;display:flex;align-items:center;gap:9px}
 .panel-head h2 .count{font-size:12px;background:var(--gray-l);color:var(--muted);padding:1px 9px;border-radius:20px;font-weight:600}
 .panel-head p{color:var(--muted);font-size:12.5px}
+.export-actions{display:flex;gap:7px;flex-wrap:wrap}
 .toolbar{display:flex;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center;background:#fcfdfe}
+.page-size{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px;white-space:nowrap}
 .field-search{flex:1;min-width:230px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:0 12px;color:var(--muted);background:#fff}
 .field-search input{border:0;outline:0;height:36px;flex:1;font:inherit;color:var(--ink);background:transparent;min-width:0}
 select,.input,textarea{height:38px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font:inherit;color:var(--ink);background:#fff;outline:0;transition:.15s}

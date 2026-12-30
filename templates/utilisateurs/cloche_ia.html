@@ -1,0 +1,31 @@
+{% load static %}
+ {% if mode_demo %}
+<style>
+#detail-demo{position:fixed;inset:0;margin:auto;color:#102e4b;box-shadow:0 20px 60px #102e4b33}
+#detail-demo::backdrop{background:rgba(9,32,53,.42)}
+#detail-demo h2{margin:12px 0}
+#detail-demo ul{padding-left:22px;margin:10px 0}
+#detail-demo small{color:#087e79}
+#detail-demo p{white-space:pre-line}
+#cloche-demo b:not(:empty){background:#087e79;color:white;border-radius:18px;padding:2px 7px}
+#message-ia:not(:empty){position:fixed;top:80px;right:24px;background:#087e79;color:white;padding:12px 18px;border-radius:12px;z-index:9999}
+</style>
+<div role="status" id="message-ia"></div>
+<button type="button" id="cloche-demo" class="btn" style="display:inline-flex;align-items:center;gap:6px;color:#075d5a;background:#e1f6f4" data-count="{% url 'utilisateurs:compteur_ia' %}?source=demo" data-action="{% url 'utilisateurs:alerte_demo' %}" aria-haspopup="dialog">
+  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21c0-4 4-4 4 0"/></svg>
+  Démo <b aria-live="polite"></b>
+</button>
+<dialog id="detail-demo" aria-labelledby="titre-demo" style="border:0;border-radius:18px;padding:24px;max-width:min(460px,90vw);line-height:1.6">
+  <form method="dialog">{% csrf_token %}<button class="btn" style="float:right">Fermer</button></form>
+  <small>SIMULATION · Heure de Tunis</small>
+  <h2 id="titre-demo">Alerte de démonstration</h2>
+  <p></p><strong>Motifs de détection</strong><ul></ul>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+    <button class="btn primary" data-action="confirmee">Confirmer</button>
+    <button class="btn" data-action="fausse_alerte">Fausse alerte</button>
+    <button class="btn" data-action="reset">Réinitialiser la démonstration</button>
+  </div>
+  <small role="alert"></small>
+</dialog>
+{% endif %}
+<script defer src="{% static 'js/cloche_ia.js' %}"></script>

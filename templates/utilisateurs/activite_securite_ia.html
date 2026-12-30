@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% load static i18n %}
+{% block title %}Smart Security AI{% endblock %}
+{% block content %}
+{% language "fr" %}
+<link rel="stylesheet" href="{% static 'css/security_ia.css' %}">
+<div id="ia">
+  <div class="ia-row">
+    <div><h1>Smart Security AI</h1><p>Surveillance intelligente des connexions et détection des comportements inhabituels.</p></div>
+    {% if mode_demo_actif %}
+    <a class="ia-mode" role="switch" aria-checked="{{ mode_demo|yesno:'true,false' }}" href="?source={% if mode_demo %}reel{% else %}demo{% endif %}"><i></i>Mode démonstration</a>
+    {% endif %}
+  </div>
+  <div class="ia-row">
+    <form method="get"><input type="hidden" name="source" value="{{ source }}">
+      <label>Période <select name="periode" onchange="this.form.submit()">
+        <option value="tout">Tout l’historique</option>
+        <option value="1" {% if periode == '1' %}selected{% endif %}>Aujourd’hui</option>
+        <option value="7" {% if periode == '7' %}selected{% endif %}>7 derniers jours</option>
+        <option value="30" {% if periode == '30' %}selected{% endif %}>30 derniers jours</option>
+      </select></label>
+    </form>
+    {% if mode_demo %}<div class="ia-row">
+      <button class="btn" id="reset-ia">Réinitialiser</button>
+      <button class="btn primary" data-open="testia" {% if not profils_demo %}disabled{% endif %}>Tester la détection IA</button>
+    </div>{% endif %}
+  </div>
+  <div id="ia-report">
+    {% if indisponible %}<p role="alert">Modèle ou historique de démonstration indisponible.</p>{% endif %}
+    <div class="ia-grid">
+      <article><svg class="i" viewBox="0 0 24 24"><path d="M2 12h5l4-9 3 18 3-9h5"/></svg>Tentatives analysées<b>{{ nombre }}</b></article>
+      <article><svg class="i" viewBox="0 0 24 24"><path d="M12 2 2 21h20ZM12 9v5m0 3v1"/></svg>Incidents détectés<b>{{ nombre_anomalies }}</b></article>
+      <article><svg class="i" viewBox="0 0 24 24"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6ZM8 12l3 3 5-6"/></svg>Alertes à traiter{% if mode_demo %} · session{% endif %}<b id="ia-count">{{ alertes_non_traitees }}</b></article>
+    </div>
+    <section class="ia-list">
+      <div class="ia-row"><h2>Connexions inhabituelles détectées</h2>
+        <small>{% if premiere %}Du {{ premiere|date:"j F Y" }} au {{ derniere|date:"j F Y" }} · {% endif %}Heure de Tunis</small>
+      </div>
+      <div class="ia-scroll"><table>
+        <thead><tr><th>Utilisateur</th><th>Date et heure</th><th>Motif principal</th><th>Niveau de risque</th><th>Statut</th><th>Action</th></tr></thead>
+        <tbody>{% for g in page %}
+        <tr><td><b>{{ g.nom }}</b>{% if g.tentatives|length > 1 %}<small>{{ g.tentatives|length }} tentatives</small>{% endif %}</td>
+          <td>{{ g.date_heure|date:"j M Y · H:i" }}</td><td>{{ g.motif }}</td>
+          <td><span class="chip {{ g.niveau_risque }}">{% if g.niveau_risque == 'eleve' %}Élevé{% elif g.niveau_risque == 'modere' %}Modéré{% else %}Faible{% endif %}</span></td>
+          <td><span class="chip {% if g.statut == 'À traiter' %}pending{% endif %}">{{ g.statut }}</span></td>
+          <td><button class="btn sm" data-open="detail-{{ forloop.counter }}">Voir détails</button></td></tr>
+        {% empty %}<tr><td colspan="6" class="ia-empty">Aucun incident détecté sur cette période.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if page.paginator.num_pages > 1 %}<div class="ia-row ia-pages">
+        {% if page.has_previous %}<a class="btn" href="{% querystring page=page.previous_page_number %}">Précédent</a>{% endif %}
+        <small>Page {{ page.number }} sur {{ page.paginator.num_pages }}</small>
+        {% if page.has_next %}<a class="btn" href="{% querystring page=page.next_page_number %}">Suivant</a>{% endif %}
+      </div>{% endif %}
+    </section>
+    {% for g in page %}
+    <dialog id="detail-{{ forloop.counter }}" aria-label="Détails de l’incident">
+      <div class="ia-row"><h2>{{ g.nom }}</h2><button class="btn" data-close>Fermer</button></div>
+      {% for t in g.tentatives %}
+      <section><b>{{ t.date_heure|date:"l j F Y · H:i"|capfirst }} · {% if t.succes %}Connexion réussie{% else %}Connexion échouée{% endif %}</b>
+        {% if t.execution %}<p>Heure simulée · Test effectué le {{ t.execution }}</p>{% endif %}
+        <dl>
+          {% if t.habitude %}<dt>Heure habituelle</dt><dd>{{ t.habitude }}</dd>{% endif %}
+          <dt>Échecs récents</dt><dd>{{ t.echecs }}</dd>
+          <dt>Navigateur</dt><dd>{{ t.nav_etat }} {% if t.navigateur %}· {{ t.navigateur }}{% endif %}</dd>
+          <dt>Adresse IP</dt><dd>{{ t.ip_etat }}e</dd>
+          <dt>Risque</dt><dd>{% if t.niveau_risque == 'eleve' %}Élevé{% elif t.niveau_risque == 'modere' %}Modéré{% else %}Faible{% endif %}</dd>
+          <dt>Statut</dt><dd>{{ t.statut }}</dd>
+        </dl>
+        <b>Motifs de détection</b><ul>{% for indice in t.indices %}<li>{{ indice }}</li>{% empty %}<li>Aucun motif renseigné.</li>{% endfor %}</ul>
+        {% if t.statut == 'À traiter' %}
+        <form class="ia-row decision" method="post" action="{% if mode_demo %}{% url 'utilisateurs:alerte_demo' %}{% else %}{% url 'utilisateurs:traiter_alerte' t.pk %}{% endif %}">
+          {% csrf_token %}{% if mode_demo %}<input name="id" value="{{ t.id }}" type="hidden">{% endif %}
+          <button class="btn primary" value="confirmee">Confirmer l’anomalie</button>
+          <button class="btn" value="fausse_alerte">Classer comme fausse alerte</button>
+        </form>{% endif %}
+      </section>{% endfor %}
+    </dialog>{% endfor %}
+  </div>
+  <div class="ia-row"><small>{% if mode_demo %}Profils fictifs · Historique simulé et essais de cette session{% else %}Journaux réels{% endif %}</small><button class="btn" data-open="perf">Performances du modèle</button></div>
+  <dialog id="perf" aria-label="Performances du modèle">
+    <div class="ia-row"><h2>IsolationForest</h2><button class="btn" data-close>Fermer</button></div>
+    <p>Repérer les connexions inhabituelles à partir des habitudes de chaque utilisateur.</p>
+    <section id="etat-ia" data-url="{% url 'utilisateurs:etat_ia' %}?source={{ source }}"></section>
+    <small>Les performances sur les données synthétiques ne garantissent pas les performances sur les données réelles.</small>
+  </dialog>
+  {% if mode_demo %}
+  <dialog id="testia" aria-label="Tester la détection IA">
+    <div class="ia-row"><h2>Tester la détection IA</h2><button class="btn" data-close>Fermer</button></div>
+    <form id="essai" method="post" action="{% url 'utilisateurs:simuler_ia' %}">{% csrf_token %}
+      <label>1. Profil fictif<select name="profil_id">{% for id,nom in profils_demo %}<option value="{{ id }}">{{ nom }}</option>{% endfor %}</select></label>
+      <label>2. Scénario<select name="scenario"><option value="habituelle">Connexion habituelle</option><option value="inhabituelle">Connexion inhabituelle</option></select></label>
+      <p id="scenario"></p><button class="btn primary">Analyser la connexion</button>
+    </form>
+    <section id="resultat" aria-live="polite" hidden></section>
+  </dialog>{% endif %}
+  <div id="ia-toast" role="status"></div>
+</div>
+{% endlanguage %}
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/security_ia.js' %}"></script>{% endblock %}

@@ -28,18 +28,6 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape') document.querySelectorAll('.modal.open').forEach(function (m) { m.classList.remove('open'); });
 });
 
-/* Recherche instantanée côté client (maquettes) — en Django la recherche se fait côté serveur via ?q= */
-document.querySelectorAll('[data-live-search]').forEach(function (input) {
-  var table = document.querySelector(input.dataset.liveSearch);
-  if (!table) return;
-  input.addEventListener('input', function () {
-    var q = input.value.toLowerCase();
-    table.querySelectorAll('tbody tr').forEach(function (row) {
-      row.style.display = row.textContent.toLowerCase().indexOf(q) > -1 ? '' : 'none';
-    });
-  });
-});
-
 /* Nom du fichier choisi dans la zone de dépôt */
 document.querySelectorAll('.drop input[type=file]').forEach(function (inp) {
   inp.addEventListener('change', function () {

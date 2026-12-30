@@ -39,9 +39,13 @@
           Transports
         </a>
         {% if user.is_staff %}
-        <a href="{% url 'utilisateurs:liste' %}" class="{% if request.resolver_match.namespace == 'utilisateurs' and request.resolver_match.url_name != 'profil' %}active{% endif %}">
+        <a href="{% url 'utilisateurs:liste' %}" class="{% if request.resolver_match.namespace == 'utilisateurs' and request.resolver_match.url_name != 'profil' and request.resolver_match.url_name != 'ia_dashboard' and request.resolver_match.url_name != 'alertes' and request.resolver_match.url_name != 'detail_alerte' and request.resolver_match.url_name != 'traiter_alerte' and request.resolver_match.url_name != 'simuler_ia' %}active{% endif %}">
           <svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20.5c0-3.7 2.9-6 6.5-6s6.5 2.3 6.5 6"/><path d="M16 11a3.5 3.5 0 0 0 0-6.5M18 15c2.2.7 3.5 2.5 3.5 5.5"/></svg>
           Utilisateurs
+        </a>
+        <a href="{% url 'utilisateurs:ia_dashboard' %}" class="{% if request.resolver_match.url_name == 'ia_dashboard' %}active{% endif %}">
+          <svg class="i" viewBox="0 0 24 24"><path d="M4 19V5M4 19h17M8 15l4-5 3 2 5-7"/><path d="M18 5h2v2"/></svg>
+          Sécurité des connexions
         </a>
         {% endif %}
         <div class="nav-label">Compte</div>
@@ -69,14 +73,19 @@
           <kbd>Ctrl K</kbd>
         </form>
         <div class="top-actions">
-          <a class="icon-btn" href="#" title="Notifications">
+          {% if user.is_staff %}
+          {% if not mode_demo %}
+          <a data-count="{% url 'utilisateurs:compteur_ia' %}" id="cloche-reelle" class="icon-btn" href="{% url 'utilisateurs:alertes' %}" title="Alertes de connexion" aria-label="Alertes de connexion : {{ alertes_non_lues }} non lues">
             <svg class="i" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>
-            <span class="dot"></span>
+            {% if alertes_non_lues %}<span class="notification-count">{{ alertes_non_lues }}</span>{% endif %}
           </a>
+          {% endif %}
+          {% include 'utilisateurs/cloche_ia.html' %}
+          {% endif %}
           <a class="top-user" href="{% url 'utilisateurs:profil' %}"><span class="avatar">{{ user.prenom|first|upper }}{{ user.nom|first|upper }}</span><div><b>{{ user.prenom }} {{ user.nom }}</b><small>{% if user.is_staff %}Administrateur{% else %}Agent municipal{% endif %}</small></div></a>
         </div>
       </header>
-      <main class="content">
+      <main class="content" id="page-content">
         {% block content %}{% endblock %}
       </main>
     </div>
