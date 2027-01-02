@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Maintenance prédictive{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Accueil</a> › <a href="{% url 'Batiments:liste_batiment' %}">Bâtiments</a> › <span>Maintenance prédictive</span></div>
+    <h1>Maintenance prédictive</h1>
+    <p>Risque estimé qu'un bâtiment tombe en panne dans les 12 prochains mois.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'Batiments:liste_batiment' %}">← Retour aux bâtiments</a>
+    <a class="btn primary" href="{% url 'Batiments:budget_travaux' %}">Répartir un budget</a></div>
+</div>
+{% if indisponible %}
+<div class="alert error" role="alert">Le modèle n'est pas encore entraîné. Lancez la commande <code>python manage.py entrainer_maintenance</code>.</div>
+{% else %}
+<div class="stats">
+  <div class="card stat"><div><div class="lbl">Risque élevé</div><div class="val" style="color:var(--red)">{{ eleves }}</div><div class="hint">65 et plus, à inspecter d'abord</div></div></div>
+  <div class="card stat"><div><div class="lbl">Risque modéré</div><div class="val" style="color:var(--orange)">{{ moderes }}</div><div class="hint">De 35 à 64, à planifier</div></div></div>
+  <div class="card stat"><div><div class="lbl">Risque faible</div><div class="val" style="color:var(--green)">{{ faibles }}</div><div class="hint">Moins de 35</div></div></div>
+  <div class="card stat"><div><div class="lbl">Risque moyen du parc</div><div class="val">{{ moyenne }}/100</div><div class="hint">Tous bâtiments réunis</div></div></div>
+</div>
+<div class="card panel">
+  <div class="panel-head"><div><h2>Bâtiments par priorité <span class="count">{{ analyses|length }}</span></h2><p>Les points indiquent combien chaque facteur ajoute au risque.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bâtiment</th><th>Risque sur 12 mois</th><th>Pourquoi</th><th>Action</th></tr></thead>
+    <tbody>
+    {% for a in analyses %}
+      <tr>
+        <td><strong>{{ a.batiment.nom }}</strong><small>{{ a.batiment.get_type_display }} · {{ a.batiment.capacite }} pers.</small></td>
+        <td style="min-width:190px">
+          <div class="risk-top"><strong>{{ a.risque }}/100</strong><span class="badge s-{{ a.niveau.code }}">{{ a.niveau.label }}</span></div>
+          <div class="meter" style="margin-top:6px"><i style="width:{{ a.risque }}%;background:{{ a.niveau.couleur }}"></i></div>
+        </td>
+        <td><div class="chips">{% for r in a.raisons %}<span class="chip">{{ r.texte }} <b>+{{ r.points }}</b></span>{% empty %}<small>Aucun facteur préoccupant</small>{% endfor %}</div></td>
+        <td><a class="btn sm" href="{% url 'Batiments:detail_batiment' a.batiment.pk %}">Voir la fiche</a></td>
+      </tr>
+    {% empty %}<tr><td colspan="4" class="empty">Aucun bâtiment enregistré.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div class="insight" style="margin-top:16px"><div><b>Fiabilité du modèle :</b> {{ mesures.precision }}% de bonnes réponses sur des bâtiments de test, contre {{ mesures.reference }}% sans IA. Il a été entraîné sur {{ mesures.nombre }} bâtiments simulés, pas sur l'historique réel de la municipalité. Une inspection reste nécessaire avant toute décision.</div></div>
+{% endif %}
+{% endblock %}

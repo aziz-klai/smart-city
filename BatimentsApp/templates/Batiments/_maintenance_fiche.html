@@ -1,0 +1,29 @@
+{% load batiments %}
+{% if messages %}<div class="alerts" style="margin-top:16px">{% for m in messages %}<div class="alert {{ m.tags }}">{{ m }}</div>{% endfor %}</div>{% endif %}
+{% if analyse %}
+<div class="card" style="padding:20px 24px;margin-top:16px">
+  <div class="risk-top"><h2 style="font-size:15.5px">Risque de panne sur 12 mois</h2><span class="badge s-{{ analyse.niveau.code }}">{{ analyse.niveau.label }} · {{ analyse.risque }}/100</span></div>
+  <div class="meter" style="margin:12px 0"><i style="width:{{ analyse.risque }}%;background:{{ analyse.niveau.couleur }}"></i></div>
+  <div class="chips">{% for r in analyse.raisons %}<span class="chip">{{ r.texte }} <b>+{{ r.points }}</b></span>{% empty %}<small>Aucun facteur préoccupant</small>{% endfor %}</div>
+</div>
+{% endif %}
+<div class="card panel" style="margin-top:16px">
+  <div class="panel-head"><div><h2>Historique des interventions <span class="count">{{ interventions|length }}</span></h2><p>Chaque panne ou entretien enregistré affine le risque.</p></div></div>
+  <form method="post" action="{% url 'Batiments:ajouter_intervention' object.pk %}" style="padding:18px 24px;border-bottom:1px solid var(--line)">
+    {% csrf_token %}
+    {% for e in form.non_field_errors %}<div class="alert error">{{ e }}</div>{% endfor %}
+    <div class="form-grid">
+      {% for champ in form %}<label class="f"><span>{{ champ.label }}{% if champ.field.required %} <em>*</em>{% endif %}</span>{{ champ }}{% for e in champ.errors %}<span class="help" style="color:var(--red)">{{ e }}</span>{% endfor %}</label>{% endfor %}
+    </div>
+    <div class="form-actions"><button class="btn primary" type="submit">Ajouter l'intervention</button></div>
+  </form>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Nature</th><th>Coût</th><th>Description</th><th>Action</th></tr></thead>
+    <tbody>
+    {% for i in interventions %}
+      <tr><td>{{ i.date|date:"d/m/Y" }}</td><td><span class="tag">{{ i.get_nature_display }}</span></td><td>{{ i.cout|dt }}</td><td>{{ i.description|default:"-" }}</td>
+      <td><form method="post" action="{% url 'Batiments:supprimer_intervention' i.pk %}">{% csrf_token %}<button class="btn sm danger" type="submit" data-confirm="Supprimer cette intervention ?">Supprimer</button></form></td></tr>
+    {% empty %}<tr><td colspan="5" class="empty">Aucune intervention enregistrée.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>

@@ -2,17 +2,20 @@ import csv
 import io
 import re
 import zipfile
+from collections import Counter
 from xml.sax.saxutils import escape
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, Q
+from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import DeleteView, DetailView, ListView, CreateView, UpdateView
 
 from .forms import BatimentForm
 from .models import Batiment
+from .views_maintenance import contexte_detail
 
 
 PAGE_SIZES = (10, 25, 50)
@@ -20,6 +23,23 @@ SORT_OPTIONS = {
     'nom', '-nom', 'adresse', '-adresse', 'type', '-type',
     'etat', '-etat', 'capacite', '-capacite', 'date', '-date',
 }
+TYPE_COULEURS = {
+    'hv': '#2563eb',
+    'bib': '#7c3aed',
+    'cc': '#0d9488',
+    'cs': '#f59e0b',
+    'sm': '#0ea5e9',
+    'adm': '#db2777',
+    'a': '#94a3b8',
+}
+ETAT_COULEURS = {'b': '#16a34a', 'm': '#d97706', 'mv': '#dc2626'}
+# (libellé, âge minimum, âge maximum exclu, couleur)
+TRANCHES_AGE = (
+    ('Moins de 10 ans', 0, 10, '#0d9488'),
+    ('10 à 24 ans', 10, 25, '#0ea5e9'),
+    ('25 à 49 ans', 25, 50, '#f59e0b'),
+    ('50 ans et plus', 50, None, '#64748b'),
+)
 EXPORT_HEADERS = (
     'Nom', 'Type', 'Adresse', 'Capacité', 'Horaires', 'Date de mise en service', 'État',
 )
@@ -48,6 +68,61 @@ def get_batiments_queryset(request):
     return queryset.order_by(tri, 'pk')
 
 
+def _repartition(elements, total):
+    """Ajoute à chaque ligne son pourcentage et sa position dans l'anneau."""
+    lignes = []
+    debut = 0
+    for label, count, couleur in elements:
+        part = count * 100 / total if total else 0
+        lignes.append({
+            'label': label,
+            'count': count,
+            'pct': round(part, 1),
+            'part': part,
+            'debut': debut,
+            'couleur': couleur,
+        })
+        debut += part
+    return lignes
+
+
+def statistiques_batiments():
+    """Statistiques de tous les bâtiments, indépendantes des filtres de la liste."""
+    batiments = list(Batiment.objects.values('type', 'etat', 'capacite', 'date'))
+    total = len(batiments)
+    types = Counter(b['type'] for b in batiments)
+    etats = Counter(b['etat'] for b in batiments)
+
+    aujourd_hui = timezone.localdate()
+    ages = [
+        aujourd_hui.year - b['date'].year
+        - ((aujourd_hui.month, aujourd_hui.day) < (b['date'].month, b['date'].day))
+        for b in batiments if b['date'] <= aujourd_hui
+    ]
+    tranches = [
+        (label, sum(mini <= age and (maxi is None or age < maxi) for age in ages), couleur)
+        for label, mini, maxi, couleur in TRANCHES_AGE
+    ]
+    if len(ages) < total:
+        tranches.append(('Pas encore en service', total - len(ages), '#7c3aed'))
+
+    return {
+        'total': total,
+        'capacite_totale': sum(b['capacite'] for b in batiments),
+        'age_moyen': round(sum(ages) / len(ages)) if ages else None,
+        'a_surveiller': etats['m'] + etats['mv'],
+        'repartition': _repartition(
+            [(label, types[code], TYPE_COULEURS[code]) for code, label in Batiment.TYPE_CHOICES],
+            total,
+        ),
+        'repartition_etat': _repartition(
+            [(label, etats[code], ETAT_COULEURS[code]) for code, label in Batiment.ETAT_CHOICES],
+            total,
+        ),
+        'repartition_age': _repartition(tranches, total),
+    }
+
+
 class ListeBatiment(LoginRequiredMixin, ListView):
     model = Batiment
     template_name = 'Batiments/list.html'
@@ -65,33 +140,7 @@ class ListeBatiment(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        etats = dict(Batiment.objects.values('etat').annotate(total=Count('pk')).values_list('etat', 'total'))
-        total = sum(etats.values())
-        types = dict(Batiment.objects.values('type').annotate(total=Count('pk')).values_list('type', 'total'))
-        couleurs = {
-            'hv': '#2563eb',
-            'bib': '#a78bfa',
-            'cc': '#14b8a6',
-            'cs': '#2563eb',
-            'sm': '#60a5fa',
-            'adm': '#0f766e',
-            'a': '#94a3b8',
-        }
-        repartition = []
-        for code, label in Batiment.TYPE_CHOICES:
-            count = types.get(code, 0)
-            repartition.append({
-                'label': label,
-                'pct': round(count * 100 / total) if total else 0,
-                'couleur': couleurs[code],
-            })
-        context['stats'] = {
-            'total': total,
-            'bon': etats.get('b', 0),
-            'moyen': etats.get('m', 0),
-            'mauvais': etats.get('mv', 0),
-            'repartition': repartition,
-        }
+        context['stats'] = statistiques_batiments()
         context['page_sizes'] = PAGE_SIZES
         context['selected_page_size'] = self.get_paginate_by(self.object_list)
         return context
@@ -281,6 +330,9 @@ def _export_pdf(batiments):
 class DetailBatiment(LoginRequiredMixin, DetailView):
     model = Batiment
     template_name = 'Batiments/detail.html'
+
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), **contexte_detail(self.object)}
 
 
 class DeleteBatiment(LoginRequiredMixin, DeleteView):

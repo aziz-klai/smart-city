@@ -13,6 +13,8 @@
     <p>Hôtel de ville, bibliothèques, centres culturels et sportifs, salles et bâtiments administratifs.</p>
   </div>
   <div class="actions">
+    <a class="btn" href="{% url 'Batiments:maintenance' %}">Maintenance prédictive</a>
+    <a class="btn" href="{% url 'Batiments:budget_travaux' %}">Budget de travaux</a>
     <a class="btn primary" href="#" data-open="modal-form" data-title="Ajouter un bâtiment">
       <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       Ajouter un bâtiment
@@ -20,34 +22,7 @@
   </div>
 </div>
 
-<div class="stats">
-  <div class="card stat">
-    <div class="ico c-teal"><svg class="i" style="width:20px;height:20px" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15M10 21v-3h4v3"/></svg></div>
-    <div><div class="lbl">Bâtiments municipaux</div><div class="val">{{ stats.total|default:0 }}</div></div>
-  </div>
-  <div class="card stat">
-    <div class="ico c-green"><svg class="i" style="width:20px;height:20px" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
-    <div><div class="lbl">En bon état</div><div class="val">{{ stats.bon|default:0 }}</div></div>
-  </div>
-  <div class="card stat">
-    <div class="ico c-orange"><svg class="i" style="width:20px;height:20px" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></svg></div>
-    <div><div class="lbl">État moyen</div><div class="val">{{ stats.moyen|default:0 }}</div></div>
-  </div>
-  <div class="card stat">
-    <div class="ico c-red"><svg class="i" style="width:20px;height:20px" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></svg></div>
-    <div><div class="lbl">En mauvais état</div><div class="val">{{ stats.mauvais|default:0 }}</div></div>
-  </div>
-</div>
-
-<div class="card dist">
-  <h3>Répartition par type</h3>
-  <div class="dist-bar">
-    {% for d in stats.repartition %}<i style="width:{{ d.pct }}%;background:{{ d.couleur }}" title="{{ d.label }}"></i>{% endfor %}
-  </div>
-  <div class="dist-legend">
-    {% for d in stats.repartition %}<span><i style="background:{{ d.couleur }}"></i>{{ d.label }}<b>{{ d.pct }}%</b></span>{% endfor %}
-  </div>
-</div>
+{% include 'Batiments/_dashboard.html' %}
 
 <div class="card panel">
   <div class="panel-head">
@@ -169,6 +144,7 @@
         <label class="f"><span>Horaires d'ouverture</span><input class="input" type="text" name="horaires" placeholder="Lun–Ven · 08:00–17:00"></label>
         <label class="f"><span>État <em>*</em></span><select name="etat" required><option value="b">Bon</option><option value="m">Moyen</option><option value="mv">Mauvais</option></select></label>
         <label class="f"><span>Date de mise en service <em>*</em></span><input class="input" type="date" name="date" required></label>
+        <label class="f"><span>Devis de rénovation (DT)</span><input class="input" type="number" name="devis_renovation" min="1" placeholder="Vide = estimation"></label>
         <label class="f full"><span>Description</span><textarea name="description"></textarea></label>
       </div>
     </div>

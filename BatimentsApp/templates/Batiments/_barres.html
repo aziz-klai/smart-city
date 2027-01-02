@@ -1,0 +1,9 @@
+{% load l10n %}
+<div class="bat-bars">
+  {% for d in lignes %}
+  <div>
+    <div class="bat-bar-head"><span>{{ d.label }}</span><strong>{{ d.count }} · {{ d.pct }}%</strong></div>
+    <div class="bat-bar" role="img" aria-label="{{ d.label }} : {{ d.count }} bâtiment{{ d.count|pluralize }}, {{ d.pct }}%"><span style="width:{{ d.part|unlocalize }}%;background:{{ d.couleur }}"></span></div>
+  </div>
+  {% endfor %}
+</div>

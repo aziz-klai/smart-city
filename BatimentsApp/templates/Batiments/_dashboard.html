@@ -1,0 +1,67 @@
+{% load l10n %}
+<style>
+  .bat-grid{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px;align-items:stretch}
+  .bat-card{display:flex;flex-direction:column;gap:14px;min-height:250px;padding:18px}
+  .bat-card h3{font-size:14px}
+  .bat-chart{display:flex;align-items:center;gap:14px;flex:1;min-width:0}
+  .bat-donut{display:block;flex:0 0 150px;width:150px;height:150px}
+  .bat-donut circle{fill:none;stroke-width:14}
+  .bat-track{stroke:var(--gray-l)}
+  .bat-donut text{fill:var(--ink);font:700 19px "Inter","Segoe UI",sans-serif;text-anchor:middle}
+  .bat-donut text.cap{fill:var(--muted);font:11px "Inter","Segoe UI",sans-serif}
+  .bat-legend{display:grid;flex:1;gap:9px;min-width:0}
+  .bat-legend div{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:center;gap:7px;font-size:11.5px;line-height:1.25;color:var(--ink-2)}
+  .bat-legend i{width:9px;height:9px;border-radius:3px}
+  .bat-legend b{color:var(--muted);font-size:10.5px;font-weight:400;white-space:nowrap}
+  .bat-bars{display:grid;align-content:center;gap:18px;flex:1}
+  .bat-bar-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:7px;color:var(--ink-2);font-size:12.5px}
+  .bat-bar-head strong{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+  .bat-bar{height:9px;overflow:hidden;border-radius:8px;background:var(--gray-l)}
+  .bat-bar span{display:block;height:100%;border-radius:inherit}
+  @media (max-width:1200px){.bat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bat-wide{grid-column:1/-1}}
+  @media (max-width:640px){.bat-grid{grid-template-columns:1fr}.bat-donut{flex-basis:128px;width:128px;height:128px}}
+</style>
+<div class="stats">
+  <div class="card stat">
+    <div class="ico c-teal"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15M10 21v-3h4v3"/></svg></div>
+    <div><div class="lbl">Bâtiments municipaux</div><div class="val">{{ stats.total }}</div><div class="hint">Enregistrés dans la plateforme</div></div>
+  </div>
+  <div class="card stat">
+    <div class="ico c-blue"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20.5c0-3.7 2.9-6 6.5-6s6.5 2.3 6.5 6"/><path d="M16 11a3.5 3.5 0 0 0 0-6.5M18 15c2.2.7 3.5 2.5 3.5 5.5"/></svg></div>
+    <div><div class="lbl">Capacité totale</div><div class="val">{{ stats.capacite_totale }}</div><div class="hint">Personnes, tous bâtiments réunis</div></div>
+  </div>
+  <div class="card stat">
+    <div class="ico c-violet"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
+    <div><div class="lbl">Âge moyen</div><div class="val">{% if stats.age_moyen is None %}—{% else %}{{ stats.age_moyen }} an{{ stats.age_moyen|pluralize }}{% endif %}</div><div class="hint">Depuis la mise en service</div></div>
+  </div>
+  <div class="card stat">
+    <div class="ico c-orange"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></svg></div>
+    <div><div class="lbl">À surveiller</div><div class="val">{{ stats.a_surveiller }}</div><div class="hint">État moyen ou mauvais</div></div>
+  </div>
+</div>
+<div class="bat-grid">
+  <section class="card bat-card bat-wide">
+    <h3>Répartition par type</h3>
+    <div class="bat-chart">
+      <svg class="bat-donut" viewBox="0 0 120 120" role="img" aria-label="Répartition par type ; {{ stats.total }} bâtiment{{ stats.total|pluralize }}">
+        <g transform="rotate(-90 60 60)">
+          <circle class="bat-track" cx="60" cy="60" r="48"></circle>
+          {% for d in stats.repartition %}{% if d.count %}<circle cx="60" cy="60" r="48" pathLength="100" stroke="{{ d.couleur }}" stroke-dasharray="{{ d.part|unlocalize }} 100" stroke-dashoffset="-{{ d.debut|unlocalize }}"><title>{{ d.label }} : {{ d.count }} ({{ d.pct }}%)</title></circle>{% endif %}{% endfor %}
+        </g>
+        <text x="60" y="58">{{ stats.total }}</text>
+        <text class="cap" x="60" y="75">bâtiment{{ stats.total|pluralize }}</text>
+      </svg>
+      <div class="bat-legend">
+        {% for d in stats.repartition %}<div><i style="background:{{ d.couleur }}"></i><span>{{ d.label }}</span><b>{{ d.count }} · {{ d.pct }}%</b></div>{% endfor %}
+      </div>
+    </div>
+  </section>
+  <section class="card bat-card">
+    <h3>Répartition par état</h3>
+    {% include 'Batiments/_barres.html' with lignes=stats.repartition_etat %}
+  </section>
+  <section class="card bat-card">
+    <h3>Ancienneté des bâtiments</h3>
+    {% include 'Batiments/_barres.html' with lignes=stats.repartition_age %}
+  </section>
+</div>

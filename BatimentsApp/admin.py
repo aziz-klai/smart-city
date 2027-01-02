@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Batiment
+from .models import Batiment, Intervention
 
 
 class BatimentAdmin(admin.ModelAdmin):
@@ -13,9 +13,16 @@ class BatimentAdmin(admin.ModelAdmin):
             'fields': ('nom', 'type', 'adresse', 'description')
         }),
         ('Informations pratiques', {
-            'fields': ('capacite', 'horaires', 'etat', 'date')
+            'fields': ('capacite', 'horaires', 'etat', 'date', 'devis_renovation')
         }),
     )
 
 
 admin.site.register(Batiment, BatimentAdmin)
+
+
+@admin.register(Intervention)
+class InterventionAdmin(admin.ModelAdmin):
+    list_display = ('batiment', 'nature', 'date', 'cout')
+    list_filter = ('nature',)
+    search_fields = ('batiment__nom', 'description')

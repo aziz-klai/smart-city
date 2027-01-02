@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load batiments l10n %}
+{% block title %}Budget de travaux{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Accueil</a> › <a href="{% url 'Batiments:liste_batiment' %}">Bâtiments</a> › <span>Budget de travaux</span></div>
+    <h1>Budget de travaux</h1>
+    <p>Saisissez un budget : l'application choisit les travaux qui réduisent le plus le risque sans le dépasser.</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'Batiments:liste_batiment' %}">← Retour aux bâtiments</a>
+    <a class="btn" href="{% url 'Batiments:maintenance' %}">Voir les risques</a></div>
+</div>
+<form class="card" method="get" style="padding:18px;margin-bottom:16px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+  <label class="f" style="min-width:240px"><span>Budget disponible (DT)</span>{{ form.budget }}</label>
+  <button class="btn primary" type="submit">Calculer le meilleur plan</button>
+  {% for e in form.budget.errors %}<span class="alert error" role="alert">{{ e }}</span>{% endfor %}
+</form>
+{% if indisponible %}
+<div class="alert error" role="alert">Le modèle n'est pas encore entraîné. Lancez la commande <code>python manage.py entrainer_maintenance</code>.</div>
+{% endif %}
+{% if resultat %}
+<div class="stats">
+  <div class="card stat"><div><div class="lbl">Dépense prévue</div><div class="val">{{ resultat.depense|dt }}</div><div class="hint">Sur {{ resultat.budget|dt }}</div></div></div>
+  <div class="card stat"><div><div class="lbl">Reste disponible</div><div class="val">{{ resultat.reste|dt }}</div><div class="hint">Non attribué</div></div></div>
+  <div class="card stat"><div><div class="lbl">Bâtiments traités</div><div class="val">{{ resultat.plan|length }}</div><div class="hint">{{ resultat.attente|length }} sans travaux dans ce plan</div></div></div>
+  <div class="card stat"><div><div class="lbl">Risque moyen du parc</div><div class="val">{{ resultat.risque_avant }} → {{ resultat.risque_apres }}</div><div class="hint">Avant et après travaux, sur 100</div></div></div>
+</div>
+{% if resultat.gain > resultat.gain_simple %}
+<div class="insight" style="margin-bottom:16px"><div><b>Pourquoi ce plan ?</b> Il obtient {{ resultat.gain }} points de réduction du risque, contre {{ resultat.gain_simple }} si on rénovait entièrement les bâtiments les plus risqués d'abord. Les bâtiments qui accueillent plus de monde comptent davantage.</div></div>
+{% endif %}
+<div class="card panel" style="margin-bottom:16px">
+  <div class="panel-head"><div><h2>Plan de travaux conseillé <span class="count">{{ resultat.plan|length }}</span></h2><p>Du bâtiment le plus risqué au moins risqué.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bâtiment</th><th>Travaux</th><th>Coût</th><th>Part du budget</th><th>Risque</th><th>Rénovation complète</th></tr></thead>
+    <tbody>
+    {% for p in resultat.plan %}
+      <tr>
+        <td><a href="{% url 'Batiments:detail_batiment' p.batiment.pk %}"><strong>{{ p.batiment.nom }}</strong></a><small>{{ p.batiment.get_type_display }} · {{ p.batiment.capacite }} pers.</small></td>
+        <td><span class="tag">{{ p.travaux.label }}</span></td>
+        <td><strong>{{ p.travaux.cout|dt }}</strong></td>
+        <td style="min-width:130px">{{ p.part }}%<div class="meter" style="margin-top:5px"><i style="width:{{ p.part|unlocalize }}%;background:var(--primary)"></i></div></td>
+        <td style="white-space:nowrap">{{ p.risque }} → <strong>{{ p.travaux.apres }}</strong></td>
+        <td>{{ p.cout_renovation|dt }}<small>{% if p.batiment.devis_renovation %}Devis{% else %}Estimation{% endif %}</small></td>
+      </tr>
+    {% empty %}<tr><td colspan="6" class="empty">Aucuns travaux utiles ne rentrent dans ce budget.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% if resultat.attente %}
+<div class="card panel" style="margin-bottom:16px">
+  <div class="panel-head"><div><h2>Sans travaux dans ce plan <span class="count">{{ resultat.attente|length }}</span></h2></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bâtiment</th><th>Risque</th><th>Rénovation complète</th><th>Raison</th></tr></thead>
+    <tbody>
+    {% for a in resultat.attente %}
+      <tr>
+        <td><a href="{% url 'Batiments:detail_batiment' a.batiment.pk %}"><strong>{{ a.batiment.nom }}</strong></a></td>
+        <td>{{ a.risque }}/100</td>
+        <td>{{ a.cout_renovation|dt }}<small>{% if a.batiment.devis_renovation %}Devis{% else %}Estimation{% endif %}</small></td>
+        <td>{% if a.minimum is None %}Les travaux ne réduiraient presque pas le risque{% elif a.minimum > resultat.budget %}Premiers travaux utiles à {{ a.minimum|dt }}, au-dessus du budget{% else %}Budget mieux utilisé ailleurs{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+<div class="insight"><div><b>D'où viennent les coûts ?</b> Si un devis est saisi sur la fiche du bâtiment, il est utilisé. Sinon le coût est une estimation selon le type, la capacité et l'état, avec des tarifs indicatifs à faire valider. Un bâtiment à risque faible ne reçoit qu'un entretien. Un entretien compte pour 10% d'une rénovation complète et une réparation pour 40%. Tout rénover coûterait {{ resultat.cout_total|dt }}.</div></div>
+{% endif %}
+{% endblock %}
